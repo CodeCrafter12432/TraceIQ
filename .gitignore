@@ -12,6 +12,7 @@ target/
 
 # Environment
 .env
+application-local.properties
 
 # OS
 .DS_Store

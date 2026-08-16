@@ -2,6 +2,7 @@ package com.traceiq.api.config;
 
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
@@ -10,8 +11,6 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 
 import com.traceiq.api.security.JwtAuthenticationFilter;
-
-import jakarta.servlet.http.HttpServletResponse;
 
 @Configuration
 public class SecurityConfig {
@@ -27,43 +26,45 @@ public class SecurityConfig {
         return new BCryptPasswordEncoder();
     }
 
-   @Bean
-public SecurityFilterChain securityFilterChain(HttpSecurity http)
-        throws Exception {
+    @Bean
+    public SecurityFilterChain securityFilterChain(HttpSecurity http)
+            throws Exception {
 
-    http
-        .csrf(csrf -> csrf.disable())
+        http
+            // Disable CSRF because we are using JWT authentication
+            .csrf(csrf -> csrf.disable())
 
-        .sessionManagement(session ->
-            session.sessionCreationPolicy(
-                SessionCreationPolicy.STATELESS
+            // JWT authentication is stateless
+            .sessionManagement(session ->
+                session.sessionCreationPolicy(
+                    SessionCreationPolicy.STATELESS
+                )
             )
-        )
 
-        .exceptionHandling(exception ->
-            exception.authenticationEntryPoint(
-                (request, response, authException) -> {
-                    response.sendError(
-                        HttpServletResponse.SC_UNAUTHORIZED,
-                        "Unauthorized"
-                    );
-                }
+            .authorizeHttpRequests(auth -> auth
+
+                // Public endpoints
+                .requestMatchers(
+                    "/api/v1/users/register",
+                    "/api/v1/users/login"
+                ).permitAll()
+
+                // Only ADMIN can delete users
+                .requestMatchers(
+                    HttpMethod.DELETE,
+                    "/api/v1/users/**"
+                ).hasRole("ADMIN")
+
+                // Everything else requires authentication
+                .anyRequest().authenticated()
             )
-        )
 
-        .authorizeHttpRequests(auth -> auth
-            .requestMatchers(
-                "/api/v1/users/register",
-                "/api/v1/users/login"
-            ).permitAll()
-            .anyRequest().authenticated()
-        )
+            // Run our JWT filter before Spring's username/password filter
+            .addFilterBefore(
+                jwtAuthenticationFilter,
+                UsernamePasswordAuthenticationFilter.class
+            );
 
-        .addFilterBefore(
-            jwtAuthenticationFilter,
-            UsernamePasswordAuthenticationFilter.class
-        );
-
-    return http.build();
-}
+        return http.build();
+    }
 }

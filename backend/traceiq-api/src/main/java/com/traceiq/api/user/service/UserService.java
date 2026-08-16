@@ -57,6 +57,8 @@ public class UserService {
 
         user.setPassword(hashedPassword);
 
+        user.setRole("USER");
+
         User savedUser = userRepository.save(user);
 
         return new UserResponse(
@@ -83,7 +85,10 @@ public class UserService {
                 "Invalid email or password");
     }
 
-    String token = jwtService.generateToken(user.getEmail());
+    String token = jwtService.generateToken(
+        user.getEmail(),
+        user.getRole()
+);
 
     return new LoginResponse(token);
 }

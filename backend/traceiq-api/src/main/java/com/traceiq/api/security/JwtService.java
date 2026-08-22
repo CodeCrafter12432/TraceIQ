@@ -7,6 +7,8 @@ import java.util.Date;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
+import com.traceiq.api.user.entity.Role;
+
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
 
@@ -26,11 +28,11 @@ public class JwtService {
         );
     }
 
- public String generateToken(String email, String role) {
+ public String generateToken(String email, Role role) {
 
     return Jwts.builder()
             .subject(email)
-            .claim("role", role)
+            .claim("role", role.name())
             .issuedAt(new Date())
             .expiration(
                     new Date(System.currentTimeMillis()

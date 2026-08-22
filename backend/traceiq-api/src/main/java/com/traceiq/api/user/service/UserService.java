@@ -5,15 +5,18 @@ import java.util.Optional;
 
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
-
+import org.springframework.security.access.AccessDeniedException;
 import com.traceiq.api.common.exception.EmailAlreadyExistsException;
 import com.traceiq.api.common.exception.InvalidCredentialsException;
 import com.traceiq.api.common.exception.UserNotFoundException;
 import com.traceiq.api.security.JwtService;
 import com.traceiq.api.user.dto.UserRegistrationRequest;
 import com.traceiq.api.user.dto.UserResponse;
+import com.traceiq.api.user.entity.Role;
 import com.traceiq.api.user.entity.User;
 import com.traceiq.api.user.repository.UserRepository;
 import com.traceiq.api.user.dto.LoginResponse;
@@ -57,7 +60,7 @@ public class UserService {
 
         user.setPassword(hashedPassword);
 
-        user.setRole("USER");
+        user.setRole(Role.USER);
 
         User savedUser = userRepository.save(user);
 
@@ -119,40 +122,59 @@ public class UserService {
 
     // UPDATE
     public UserResponse updateUser(
-            Long id,
-            UserRegistrationRequest request) {
+        Long id,
+        UserRegistrationRequest request) {
 
-        User user = userRepository.findById(id)
-                .orElseThrow(() ->
-                        new UserNotFoundException("User not found"));
+    User user = userRepository.findById(id)
+            .orElseThrow(() ->
+                    new UserNotFoundException("User not found"));
 
-        Optional<User> existingUser =
-                userRepository.findByEmail(request.getEmail());
+    Authentication authentication =
+            SecurityContextHolder.getContext()
+                    .getAuthentication();
 
-        if (existingUser.isPresent()
-                && !existingUser.get().getId().equals(id)) {
+    String currentUserEmail = authentication.getName();
 
-            throw new EmailAlreadyExistsException(
-                    "Email already exists");
-        }
+    boolean isAdmin = authentication.getAuthorities()
+            .stream()
+            .anyMatch(authority ->
+                    authority.getAuthority()
+                            .equals("ROLE_ADMIN"));
 
-        user.setName(request.getName());
-        user.setEmail(request.getEmail());
+    boolean isOwner =
+            user.getEmail().equals(currentUserEmail);
 
-        String hashedPassword =
-                passwordEncoder.encode(request.getPassword());
-
-        user.setPassword(hashedPassword);
-
-        User updatedUser = userRepository.save(user);
-
-        return new UserResponse(
-                updatedUser.getId(),
-                updatedUser.getName(),
-                updatedUser.getEmail()
-        );
+    if (!isAdmin && !isOwner) {
+        throw new AccessDeniedException(
+                "You are not allowed to update this user");
     }
 
+    Optional<User> existingUser =
+            userRepository.findByEmail(request.getEmail());
+
+    if (existingUser.isPresent()
+            && !existingUser.get().getId().equals(id)) {
+
+        throw new EmailAlreadyExistsException(
+                "Email already exists");
+    }
+
+    user.setName(request.getName());
+    user.setEmail(request.getEmail());
+
+    String hashedPassword =
+            passwordEncoder.encode(request.getPassword());
+
+    user.setPassword(hashedPassword);
+
+    User updatedUser = userRepository.save(user);
+
+    return new UserResponse(
+            updatedUser.getId(),
+            updatedUser.getName(),
+            updatedUser.getEmail()
+    );
+}
     // DELETE
     public void deleteUser(Long id) {
 

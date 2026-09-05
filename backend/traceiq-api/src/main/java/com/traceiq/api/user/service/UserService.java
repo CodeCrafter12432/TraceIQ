@@ -16,6 +16,7 @@ import com.traceiq.api.common.exception.UserNotFoundException;
 import com.traceiq.api.security.JwtService;
 import com.traceiq.api.user.dto.UserRegistrationRequest;
 import com.traceiq.api.user.dto.UserResponse;
+import com.traceiq.api.user.dto.UserUpdateRequest;
 import com.traceiq.api.user.entity.Role;
 import com.traceiq.api.user.entity.User;
 import com.traceiq.api.user.repository.UserRepository;
@@ -123,14 +124,15 @@ public class UserService {
     // UPDATE
     public UserResponse updateUser(
         Long id,
-        UserRegistrationRequest request) {
+        UserUpdateRequest request) {
 
     User user = userRepository.findById(id)
             .orElseThrow(() ->
                     new UserNotFoundException("User not found"));
 
     Authentication authentication =
-            SecurityContextHolder.getContext()
+            SecurityContextHolder
+                    .getContext()
                     .getAuthentication();
 
     String currentUserEmail = authentication.getName();
@@ -149,23 +151,19 @@ public class UserService {
                 "You are not allowed to update this user");
     }
 
-    Optional<User> existingUser =
-            userRepository.findByEmail(request.getEmail());
-
-    if (existingUser.isPresent()
-            && !existingUser.get().getId().equals(id)) {
-
-        throw new EmailAlreadyExistsException(
-                "Email already exists");
+    if (request.getName() != null) {
+        user.setName(request.getName());
     }
 
-    user.setName(request.getName());
-    user.setEmail(request.getEmail());
+    if (request.getEmail() != null) {
+        user.setEmail(request.getEmail());
+    }
 
-    String hashedPassword =
-            passwordEncoder.encode(request.getPassword());
-
-    user.setPassword(hashedPassword);
+    if (request.getPassword() != null) {
+        user.setPassword(
+                passwordEncoder.encode(request.getPassword())
+        );
+    }
 
     User updatedUser = userRepository.save(user);
 

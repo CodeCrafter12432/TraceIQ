@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.traceiq.api.user.dto.UserRegistrationRequest;
 import com.traceiq.api.user.dto.UserResponse;
+import com.traceiq.api.user.dto.UserUpdateRequest;
 import com.traceiq.api.user.service.UserService;
 
 import jakarta.validation.Valid;
@@ -57,10 +58,10 @@ public ResponseEntity<UserResponse> getUserById(
 @PutMapping("/{id}")
 public ResponseEntity<UserResponse> updateUser(
         @PathVariable Long id,
-        @Valid @RequestBody UserRegistrationRequest request){
+        @Valid @RequestBody UserUpdateRequest request) {
 
     return ResponseEntity.ok(
-            userService.updateUser(id, request)
+        userService.updateUser(id, request)
     );
 }
 @DeleteMapping("/{id}")

@@ -12,6 +12,8 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 
 import com.traceiq.api.security.JwtAuthenticationFilter;
 
+import jakarta.servlet.http.HttpServletResponse;
+
 @Configuration
 public class SecurityConfig {
 
@@ -27,44 +29,75 @@ public class SecurityConfig {
     }
 
     @Bean
-    public SecurityFilterChain securityFilterChain(HttpSecurity http)
-            throws Exception {
+public SecurityFilterChain securityFilterChain(HttpSecurity http)
+        throws Exception {
 
-        http
-            // Disable CSRF because we are using JWT authentication
-            .csrf(csrf -> csrf.disable())
+    http
+        .csrf(csrf -> csrf.disable())
 
-            // JWT authentication is stateless
-            .sessionManagement(session ->
-                session.sessionCreationPolicy(
-                    SessionCreationPolicy.STATELESS
-                )
+        .sessionManagement(session ->
+            session.sessionCreationPolicy(
+                SessionCreationPolicy.STATELESS
+            )
+        )
+
+        .authorizeHttpRequests(auth -> auth
+
+            .requestMatchers(
+                "/api/v1/users/register",
+                "/api/v1/users/login"
+            ).permitAll()
+
+            .requestMatchers(
+                HttpMethod.DELETE,
+                "/api/v1/users/**"
+            ).hasRole("ADMIN")
+
+            .anyRequest().authenticated()
+        )
+
+        .exceptionHandling(exception -> exception
+
+            .authenticationEntryPoint(
+                (request, response, authException) -> {
+
+                    response.setStatus(
+                        HttpServletResponse.SC_UNAUTHORIZED
+                    );
+
+                    response.setContentType(
+                        "application/json"
+                    );
+
+                    response.getWriter().write(
+                        "{\"error\":\"Unauthorized\",\"message\":\"Authentication is required\"}"
+                    );
+                }
             )
 
-            .authorizeHttpRequests(auth -> auth
+            .accessDeniedHandler(
+                (request, response, accessDeniedException) -> {
 
-                // Public endpoints
-                .requestMatchers(
-                    "/api/v1/users/register",
-                    "/api/v1/users/login"
-                ).permitAll()
+                    response.setStatus(
+                        HttpServletResponse.SC_FORBIDDEN
+                    );
 
-                // Only ADMIN can delete users
-                .requestMatchers(
-                    HttpMethod.DELETE,
-                    "/api/v1/users/**"
-                ).hasRole("ADMIN")
+                    response.setContentType(
+                        "application/json"
+                    );
 
-                // Everything else requires authentication
-                .anyRequest().authenticated()
+                    response.getWriter().write(
+                        "{\"error\":\"Forbidden\",\"message\":\"You do not have permission to access this resource\"}"
+                    );
+                }
             )
+        )
 
-            // Run our JWT filter before Spring's username/password filter
-            .addFilterBefore(
-                jwtAuthenticationFilter,
-                UsernamePasswordAuthenticationFilter.class
-            );
+        .addFilterBefore(
+            jwtAuthenticationFilter,
+            UsernamePasswordAuthenticationFilter.class
+        );
 
-        return http.build();
-    }
+    return http.build();
+}
 }

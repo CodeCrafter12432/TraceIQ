@@ -5,22 +5,33 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+
+import java.util.List;
 import java.util.Optional;
+
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
+
 import com.traceiq.api.common.exception.EmailAlreadyExistsException;
+import com.traceiq.api.common.exception.InvalidCredentialsException;
 import com.traceiq.api.security.JwtService;
+import com.traceiq.api.user.dto.UserLoginRequest;
 import com.traceiq.api.user.dto.UserRegistrationRequest;
+import com.traceiq.api.user.dto.UserUpdateRequest;
+import com.traceiq.api.user.entity.Role;
 import com.traceiq.api.user.entity.User;
 import com.traceiq.api.user.repository.UserRepository;
-import com.traceiq.api.user.dto.UserLoginRequest;
-import com.traceiq.api.user.entity.Role;
-import com.traceiq.api.common.exception.InvalidCredentialsException;
 
 @ExtendWith(MockitoExtension.class)
 class UserServiceTest {
@@ -37,6 +48,11 @@ class UserServiceTest {
     @InjectMocks
     private UserService userService;
 
+    @AfterEach
+    void clearSecurityContext() {
+        SecurityContextHolder.clearContext();
+    }
+
     @Test
     void shouldHashPasswordWhenRegisteringUser() {
 
@@ -48,7 +64,7 @@ class UserServiceTest {
         request.setPassword("MyPassword123");
 
         when(userRepository.findByEmail("test@example.com"))
-                .thenReturn(java.util.Optional.empty());
+                .thenReturn(Optional.empty());
 
         when(passwordEncoder.encode("MyPassword123"))
                 .thenReturn("hashed-password");
@@ -59,115 +75,203 @@ class UserServiceTest {
 
         var response = userService.registerUser(request);
 
-assertThat(response).isNotNull();
+        assertThat(response).isNotNull();
 
-ArgumentCaptor<User> userCaptor =
-        ArgumentCaptor.forClass(User.class);
+        ArgumentCaptor<User> userCaptor =
+                ArgumentCaptor.forClass(User.class);
 
-verify(userRepository)
-        .save(userCaptor.capture());
+        verify(userRepository)
+                .save(userCaptor.capture());
 
-User savedUser = userCaptor.getValue();
+        User savedUser = userCaptor.getValue();
 
-assertThat(savedUser.getPassword())
-        .isEqualTo("hashed-password");
+        assertThat(savedUser.getPassword())
+                .isEqualTo("hashed-password");
 
-assertThat(savedUser.getPassword())
-        .isNotEqualTo("MyPassword123");
+        assertThat(savedUser.getPassword())
+                .isNotEqualTo("MyPassword123");
     }
+
     @Test
-void shouldRejectDuplicateEmail() {
+    void shouldRejectDuplicateEmail() {
 
-    UserRegistrationRequest request =
-            new UserRegistrationRequest();
+        UserRegistrationRequest request =
+                new UserRegistrationRequest();
 
-    request.setName("Another User");
-    request.setEmail("alice@gmail.com");
-    request.setPassword("Password123");
+        request.setName("Another User");
+        request.setEmail("alice@gmail.com");
+        request.setPassword("Password123");
 
-    User existingUser = new User();
+        User existingUser = new User();
 
-    when(userRepository.findByEmail("alice@gmail.com"))
-            .thenReturn(Optional.of(existingUser));
+        when(userRepository.findByEmail("alice@gmail.com"))
+                .thenReturn(Optional.of(existingUser));
 
-    assertThatThrownBy(() ->
-            userService.registerUser(request)
-    )
-    .isInstanceOf(EmailAlreadyExistsException.class);
-}
-@Test
-void shouldLoginSuccessfully() {
+        assertThatThrownBy(() ->
+                userService.registerUser(request)
+        )
+        .isInstanceOf(EmailAlreadyExistsException.class);
+    }
 
-    User user = new User();
-    user.setName("Alice");
-    user.setEmail("alice@gmail.com");
-    user.setPassword("hashed-password");
-    user.setRole(Role.USER);
+    @Test
+    void shouldLoginSuccessfully() {
 
-    UserLoginRequest request = new UserLoginRequest();
-    request.setEmail("alice@gmail.com");
-    request.setPassword("AlicePassword123");
+        User user = new User();
 
-    when(userRepository.findByEmail("alice@gmail.com"))
-            .thenReturn(Optional.of(user));
+        user.setName("Alice");
+        user.setEmail("alice@gmail.com");
+        user.setPassword("hashed-password");
+        user.setRole(Role.USER);
 
-    when(passwordEncoder.matches(
-            "AlicePassword123",
-            "hashed-password"))
-            .thenReturn(true);
+        UserLoginRequest request =
+                new UserLoginRequest();
 
-    when(jwtService.generateToken(
-            "alice@gmail.com",
-            Role.USER))
-            .thenReturn("fake-jwt-token");
+        request.setEmail("alice@gmail.com");
+        request.setPassword("AlicePassword123");
 
-    var response = userService.login(request);
+        when(userRepository.findByEmail("alice@gmail.com"))
+                .thenReturn(Optional.of(user));
 
-    assertThat(response).isNotNull();
-    assertThat(response.getToken())
-            .isEqualTo("fake-jwt-token");
+        when(passwordEncoder.matches(
+                "AlicePassword123",
+                "hashed-password"))
+                .thenReturn(true);
 
-    verify(passwordEncoder)
-            .matches(
-                    "AlicePassword123",
-                    "hashed-password");
+        when(jwtService.generateToken(
+                "alice@gmail.com",
+                Role.USER))
+                .thenReturn("fake-jwt-token");
 
-    verify(jwtService)
-            .generateToken(
-                    "alice@gmail.com",
-                    Role.USER);
-}
-@Test
-void shouldRejectWrongPassword() {
+        var response = userService.login(request);
 
-    User user = new User();
+        assertThat(response).isNotNull();
 
-    user.setName("Alice");
-    user.setEmail("alice@gmail.com");
-    user.setPassword("hashed-password");
-    user.setRole(Role.USER);
+        assertThat(response.getToken())
+                .isEqualTo("fake-jwt-token");
 
-    UserLoginRequest request = new UserLoginRequest();
+        verify(passwordEncoder)
+                .matches(
+                        "AlicePassword123",
+                        "hashed-password");
 
-    request.setEmail("alice@gmail.com");
-    request.setPassword("WrongPassword123");
+        verify(jwtService)
+                .generateToken(
+                        "alice@gmail.com",
+                        Role.USER);
+    }
 
-    when(userRepository.findByEmail("alice@gmail.com"))
-            .thenReturn(Optional.of(user));
+    @Test
+    void shouldRejectWrongPassword() {
 
-    when(passwordEncoder.matches(
-            "WrongPassword123",
-            "hashed-password"))
-            .thenReturn(false);
+        User user = new User();
 
-    assertThatThrownBy(() ->
-            userService.login(request)
-    )
-    .isInstanceOf(InvalidCredentialsException.class);
+        user.setName("Alice");
+        user.setEmail("alice@gmail.com");
+        user.setPassword("hashed-password");
+        user.setRole(Role.USER);
 
-    verify(passwordEncoder)
-            .matches(
-                    "WrongPassword123",
-                    "hashed-password");
-}
+        UserLoginRequest request =
+                new UserLoginRequest();
+
+        request.setEmail("alice@gmail.com");
+        request.setPassword("WrongPassword123");
+
+        when(userRepository.findByEmail("alice@gmail.com"))
+                .thenReturn(Optional.of(user));
+
+        when(passwordEncoder.matches(
+                "WrongPassword123",
+                "hashed-password"))
+                .thenReturn(false);
+
+        assertThatThrownBy(() ->
+                userService.login(request)
+        )
+        .isInstanceOf(InvalidCredentialsException.class);
+
+        verify(passwordEncoder)
+                .matches(
+                        "WrongPassword123",
+                        "hashed-password");
+    }
+
+    @Test
+    void userShouldBeAbleToUpdateOwnUser() {
+
+        User user = new User(
+                "Alice",
+                "alice@gmail.com",
+                "old-password"
+        );
+
+        user.setRole(Role.USER);
+
+        UserUpdateRequest request =
+                new UserUpdateRequest();
+
+        request.setName("Alice Updated");
+
+        Authentication authentication =
+                new UsernamePasswordAuthenticationToken(
+                        "alice@gmail.com",
+                        null,
+                        List.of(
+                                new SimpleGrantedAuthority("ROLE_USER")
+                        )
+                );
+
+        SecurityContextHolder.getContext()
+                .setAuthentication(authentication);
+
+        when(userRepository.findById(12L))
+                .thenReturn(Optional.of(user));
+
+        when(userRepository.save(user))
+                .thenReturn(user);
+
+        var result =
+                userService.updateUser(12L, request);
+
+        assertThat(result).isNotNull();
+
+        assertThat(result.getName())
+                .isEqualTo("Alice Updated");
+    }
+
+    @Test
+    void userShouldNotBeAbleToUpdateAnotherUser() {
+
+        User user = new User(
+                "Bob",
+                "bob@gmail.com",
+                "old-password"
+        );
+
+        user.setRole(Role.USER);
+
+        UserUpdateRequest request =
+                new UserUpdateRequest();
+
+        request.setName("Bob Updated");
+
+        Authentication authentication =
+                new UsernamePasswordAuthenticationToken(
+                        "alice@gmail.com",
+                        null,
+                        List.of(
+                                new SimpleGrantedAuthority("ROLE_USER")
+                        )
+                );
+
+        SecurityContextHolder.getContext()
+                .setAuthentication(authentication);
+
+        when(userRepository.findById(12L))
+                .thenReturn(Optional.of(user));
+
+        assertThatThrownBy(() ->
+                userService.updateUser(12L, request)
+        )
+        .isInstanceOf(AccessDeniedException.class);
+    }
 }

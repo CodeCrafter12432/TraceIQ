@@ -2,17 +2,22 @@ package com.traceiq.api.analysis.dto;
 
 import java.time.LocalDateTime;
 
+import com.traceiq.api.analysis.entity.AnalysisStatus;
+
 public class AnalysisResponse {
 
     private Long id;
     private String method;
     private String url;
     private Integer statusCode;
+
     private String errorType;
     private String summary;
     private String possibleCause;
     private String suggestedFix;
     private String severity;
+
+    private AnalysisStatus status;
     private LocalDateTime createdAt;
 
     public Long getId() {
@@ -85,6 +90,14 @@ public class AnalysisResponse {
 
     public void setSeverity(String severity) {
         this.severity = severity;
+    }
+
+    public AnalysisStatus getStatus() {
+        return status;
+    }
+
+    public void setStatus(AnalysisStatus status) {
+        this.status = status;
     }
 
     public LocalDateTime getCreatedAt() {

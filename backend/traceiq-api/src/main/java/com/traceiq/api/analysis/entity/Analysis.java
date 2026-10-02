@@ -37,119 +37,145 @@ public class Analysis {
     @Column(nullable = false)
     private Integer statusCode;
 
-    @Column(nullable = false)
+    @Column(columnDefinition = "TEXT")
+    private String requestBody;
+
+    @Column(columnDefinition = "TEXT")
+    private String responseBody;
+
+    @Column
     private String errorType;
 
-    @Column(nullable = false, columnDefinition = "TEXT")
+    @Column
     private String summary;
 
-    @Column(nullable = false, columnDefinition = "TEXT")
+    @Column(columnDefinition = "TEXT")
     private String possibleCause;
 
-    @Column(nullable = false, columnDefinition = "TEXT")
+    @Column(columnDefinition = "TEXT")
     private String suggestedFix;
 
-    @Column(nullable = false)
+    @Column
     private String severity;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
+    private AnalysisStatus status;
 
     @Column(nullable = false)
     private LocalDateTime createdAt;
 
-    @Enumerated(EnumType.STRING)
-@Column(nullable = false)
-private AnalysisStatus status;
-
-    public Analysis() {
-    }
+    // Getters and Setters
 
     public Long getId() {
         return id;
+    }
+
+    public void setId(Long id) {
+        this.id = id;
     }
 
     public User getUser() {
         return user;
     }
 
-    public String getMethod() {
-        return method;
-    }
-
-    public String getUrl() {
-        return url;
-    }
-
-    public Integer getStatusCode() {
-        return statusCode;
-    }
-
-    public String getErrorType() {
-        return errorType;
-    }
-
-    public String getSummary() {
-        return summary;
-    }
-
-    public String getPossibleCause() {
-        return possibleCause;
-    }
-
-    public String getSuggestedFix() {
-        return suggestedFix;
-    }
-
-    public String getSeverity() {
-        return severity;
-    }
-
-    public LocalDateTime getCreatedAt() {
-        return createdAt;
-    }
-
     public void setUser(User user) {
         this.user = user;
+    }
+
+    public String getMethod() {
+        return method;
     }
 
     public void setMethod(String method) {
         this.method = method;
     }
 
+    public String getUrl() {
+        return url;
+    }
+
     public void setUrl(String url) {
         this.url = url;
+    }
+
+    public Integer getStatusCode() {
+        return statusCode;
     }
 
     public void setStatusCode(Integer statusCode) {
         this.statusCode = statusCode;
     }
 
+    public String getRequestBody() {
+        return requestBody;
+    }
+
+    public void setRequestBody(String requestBody) {
+        this.requestBody = requestBody;
+    }
+
+    public String getResponseBody() {
+        return responseBody;
+    }
+
+    public void setResponseBody(String responseBody) {
+        this.responseBody = responseBody;
+    }
+
+    public String getErrorType() {
+        return errorType;
+    }
+
     public void setErrorType(String errorType) {
         this.errorType = errorType;
+    }
+
+    public String getSummary() {
+        return summary;
     }
 
     public void setSummary(String summary) {
         this.summary = summary;
     }
 
+    public String getPossibleCause() {
+        return possibleCause;
+    }
+
     public void setPossibleCause(String possibleCause) {
         this.possibleCause = possibleCause;
+    }
+
+    public String getSuggestedFix() {
+        return suggestedFix;
     }
 
     public void setSuggestedFix(String suggestedFix) {
         this.suggestedFix = suggestedFix;
     }
 
+    public String getSeverity() {
+        return severity;
+    }
+
     public void setSeverity(String severity) {
         this.severity = severity;
+    }
+
+    public AnalysisStatus getStatus() {
+        return status;
+    }
+
+    public void setStatus(AnalysisStatus status) {
+        this.status = status;
+    }
+
+    public LocalDateTime getCreatedAt() {
+        return createdAt;
     }
 
     public void setCreatedAt(LocalDateTime createdAt) {
         this.createdAt = createdAt;
     }
-    public AnalysisStatus getStatus() {
-    return status;
-}
-
-public void setStatus(AnalysisStatus status) {
-    this.status = status;
-}
 }

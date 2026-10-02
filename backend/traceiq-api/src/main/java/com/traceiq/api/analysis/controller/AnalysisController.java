@@ -1,10 +1,8 @@
 package com.traceiq.api.analysis.controller;
 
+import org.springframework.data.domain.Page;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.*;
 
 import com.traceiq.api.analysis.dto.AnalysisRequest;
 import com.traceiq.api.analysis.dto.AnalysisResponse;
@@ -18,7 +16,9 @@ public class AnalysisController {
 
     private final AnalysisService analysisService;
 
-    public AnalysisController(AnalysisService analysisService) {
+    public AnalysisController(
+            AnalysisService analysisService) {
+
         this.analysisService = analysisService;
     }
 
@@ -29,5 +29,33 @@ public class AnalysisController {
         return ResponseEntity.ok(
                 analysisService.analyze(request)
         );
+    }
+
+    @GetMapping
+    public ResponseEntity<Page<AnalysisResponse>> getMyAnalyses(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int size) {
+
+        return ResponseEntity.ok(
+                analysisService.getMyAnalyses(page, size)
+        );
+    }
+
+    @GetMapping("/{id}")
+    public ResponseEntity<AnalysisResponse> getAnalysis(
+            @PathVariable Long id) {
+
+        return ResponseEntity.ok(
+                analysisService.getAnalysisById(id)
+        );
+    }
+
+    @DeleteMapping("/{id}")
+    public ResponseEntity<Void> deleteAnalysis(
+            @PathVariable Long id) {
+
+        analysisService.deleteAnalysis(id);
+
+        return ResponseEntity.noContent().build();
     }
 }

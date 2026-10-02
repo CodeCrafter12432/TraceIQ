@@ -1,5 +1,8 @@
 package com.traceiq.api.ai.dto;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+
+@JsonIgnoreProperties(ignoreUnknown = false)
 public class AiAnalysisResponse {
 
     private String errorType;

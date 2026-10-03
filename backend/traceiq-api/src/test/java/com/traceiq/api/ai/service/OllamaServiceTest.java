@@ -1,28 +1,56 @@
 package com.traceiq.api.ai.service;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.springframework.http.HttpMethod.POST;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.client.MockRestServiceServer;
+import org.springframework.web.client.RestClient;
 
-@SpringBootTest
 class OllamaServiceTest {
 
-    @Autowired
-    private OllamaService ollamaService;
-
     @Test
-    void ollamaShouldRespond() {
+    void ollamaShouldReturnAssistantContent() {
+
+        RestClient.Builder builder = RestClient.builder();
+
+        MockRestServiceServer server =
+                MockRestServiceServer.bindTo(builder).build();
+
+        RestClient restClient =
+                builder.baseUrl("http://localhost").build();
+
+        OllamaService ollamaService =
+                new OllamaService(restClient, "llama3.2");
+
+        server.expect(requestTo("http://localhost/api/chat"))
+                .andExpect(method(POST))
+                .andRespond(withSuccess(
+                        """
+                        {
+                          "message": {
+                            "role": "assistant",
+                            "content": "HTTP 500 means the server encountered an internal error."
+                          }
+                        }
+                        """,
+                        MediaType.APPLICATION_JSON
+                ));
 
         String response =
                 ollamaService.analyze(
                         "Explain HTTP 500 error in one sentence."
                 );
 
-        assertNotNull(response);
-        assertFalse(response.isBlank());
+        assertEquals(
+                "HTTP 500 means the server encountered an internal error.",
+                response
+        );
 
-        System.out.println("Ollama response: " + response);
+        server.verify();
     }
 }

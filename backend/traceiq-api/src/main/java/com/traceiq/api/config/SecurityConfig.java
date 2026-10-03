@@ -42,19 +42,19 @@ public SecurityFilterChain securityFilterChain(HttpSecurity http)
         )
 
         .authorizeHttpRequests(auth -> auth
-
-            .requestMatchers(
+        .requestMatchers(
                 "/api/v1/users/register",
-                "/api/v1/users/login"
-            ).permitAll()
-
-            .requestMatchers(
-                HttpMethod.DELETE,
-                "/api/v1/users/**"
-            ).hasRole("ADMIN")
-
-            .anyRequest().authenticated()
+                "/api/v1/users/login",
+                "/swagger-ui/**",
+                "/v3/api-docs/**",
+                "/swagger-ui.html"
         )
+        .permitAll()
+        .requestMatchers(HttpMethod.DELETE, "/api/v1/users/**")
+        .hasRole("ADMIN")
+        .anyRequest()
+        .authenticated()
+)
 
         .exceptionHandling(exception -> exception
 

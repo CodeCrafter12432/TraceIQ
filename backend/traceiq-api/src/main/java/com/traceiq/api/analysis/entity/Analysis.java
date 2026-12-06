@@ -4,6 +4,8 @@ import java.time.LocalDateTime;
 
 import com.traceiq.api.user.entity.User;
 import com.traceiq.api.diagnostics.DiagnosticEvent;
+import com.traceiq.api.investigation.InvestigationInput;
+import com.traceiq.api.investigation.InvestigationProcessor.Report;
 import com.traceiq.api.diagnostics.DiagnosticReport;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
@@ -52,6 +54,24 @@ public class Analysis {
 
     @JdbcTypeCode(SqlTypes.JSON)
     private DiagnosticReport diagnosticReport;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    private InvestigationInput investigationInput;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    private Report investigationReport;
+    private String investigationStage;
+    private String investigationError;
+
+    public String getInvestigationStage() { return investigationStage; }
+    public void setInvestigationStage(String stage) { investigationStage = stage; }
+    public String getInvestigationError() { return investigationError; }
+    public void setInvestigationError(String error) { investigationError = error; }
+
+    public InvestigationInput getInvestigationInput() { return investigationInput; }
+    public void setInvestigationInput(InvestigationInput input) { investigationInput = input; }
+    public Report getInvestigationReport() { return investigationReport; }
+    public void setInvestigationReport(Report report) { investigationReport = report; }
 
     public DiagnosticEvent getDiagnosticEvent() {
         return diagnosticEvent;

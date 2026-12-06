@@ -48,6 +48,7 @@ public SecurityFilterChain securityFilterChain(HttpSecurity http)
                 "/swagger-ui/**",
                 "/v3/api-docs/**",
                 "/diagnostics.html",
+                "/investigations.html",
                 "/swagger-ui.html"
         )
         .permitAll()

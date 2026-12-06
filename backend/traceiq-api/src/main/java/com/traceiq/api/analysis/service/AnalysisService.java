@@ -22,6 +22,8 @@ import com.traceiq.api.kafka.event.AnalysisRequestedEvent;
 import com.traceiq.api.kafka.producer.AnalysisProducer;
 import com.traceiq.api.diagnostics.DiagnosticEvent;
 import com.traceiq.api.diagnostics.DiagnosticReport;
+import com.traceiq.api.investigation.InvestigationInput;
+import com.traceiq.api.investigation.InvestigationProcessor.Report;
 import com.traceiq.api.user.entity.User;
 import com.traceiq.api.user.repository.UserRepository;
 
@@ -99,6 +101,48 @@ public class AnalysisService {
 
     private void markPublishFailed(Long id) {
         analysisRepository.failPending(id, AnalysisStatus.PENDING, AnalysisStatus.FAILED);
+    }
+
+    public record InvestigationView(Long id, AnalysisStatus status, String endpoint, Report report,
+                                    String stage, String error) {}
+
+    public InvestigationView submitInvestigation(InvestigationInput input) {
+        Analysis analysis = new Analysis();
+        analysis.setUser(getCurrentUser());
+        analysis.setMethod(input.method() == null ? "UNKNOWN" : input.method());
+        var sanitized = input.sanitized();
+        analysis.setUrl(sanitized.endpoint() == null ? "/" : sanitized.endpoint());
+        analysis.setStatusCode(input.httpStatus() == null ? 0 : input.httpStatus());
+        analysis.setCreatedAt(LocalDateTime.now());
+        analysis.setStatus(AnalysisStatus.PENDING);
+        analysis.setInvestigationInput(sanitized);
+        analysis.setInvestigationStage("Queued for investigation");
+        Analysis saved = analysisRepository.save(analysis);
+        try {
+            analysisProducer.publish(new AnalysisRequestedEvent(saved.getId())).whenComplete((result, error) -> {
+                if (error != null) markPublishFailed(saved.getId());
+            });
+        } catch (RuntimeException error) {
+            markPublishFailed(saved.getId());
+        }
+        return investigationView(saved);
+    }
+
+    public Page<InvestigationView> investigations(int page) {
+        return analysisRepository.findByUserAndInvestigationInputIsNotNull(getCurrentUser(),
+                PageRequest.of(page, 10, Sort.by(Sort.Direction.DESC, "id"))).map(this::investigationView);
+    }
+
+    public Optional<InvestigationView> investigation(Long id) {
+        User owner = getCurrentUser();
+        return analysisRepository.findById(id)
+                .filter(row -> row.getInvestigationInput() != null && row.getUser().getId().equals(owner.getId()))
+                .map(this::investigationView);
+    }
+
+    private InvestigationView investigationView(Analysis row) {
+        return new InvestigationView(row.getId(), row.getStatus(), row.getInvestigationInput().endpoint(),
+                row.getInvestigationReport(), row.getInvestigationStage(), row.getInvestigationError());
     }
 
     public Page<DiagnosticView> getDiagnostics(int page, int size) {

@@ -16,6 +16,7 @@ import com.traceiq.api.user.entity.User;
 public interface AnalysisRepository
         extends JpaRepository<Analysis, Long> {
     Page<Analysis> findByUserAndDiagnosticEventIsNotNull(User user, Pageable pageable);
+    Page<Analysis> findByUserAndInvestigationInputIsNotNull(User user, Pageable pageable);
 
     @EntityGraph(attributePaths = "user")
     Optional<Analysis> findWithUserById(Long id);

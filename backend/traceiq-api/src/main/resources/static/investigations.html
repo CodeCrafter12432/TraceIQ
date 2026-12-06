@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TraceIQ Repository Investigations</title>
+<style>
+:root{font:16px system-ui;color:#102b34;background:#eef4f4}
+body{margin:0}header{background:#122c35;color:white;padding:18px 6vw}
+main{max-width:1150px;margin:auto;padding:25px}
+h1{font-size:2.3rem;margin:10px 0 18px}h2{font-size:1.3rem}
+section,article{background:white;border:1px solid #cedddd;border-radius:12px;padding:18px;margin:12px 0}
+form{display:grid;gap:12px} .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(225px,1fr));gap:12px}
+label{display:grid;gap:5px}input,textarea,button{font:inherit;padding:9px;border-radius:6px;border:1px solid #91a6aa}
+textarea{resize:vertical}button{color:white;background:#14675f;cursor:pointer;justify-self:start}button:disabled{opacity:.55}
+pre{padding:12px;overflow:auto;background:#edf3f3}mark{display:block;background:#ffe4aa}
+small{color:#36535d}article{overflow-wrap:anywhere}[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header><strong>TraceIQ</strong></header>
+<main>
+<h1>Repository investigations</h1>
+<section id="access">
+<form id="login"><div class="grid"><label>Email<input name="email" type="email" autocomplete="username" required></label>
+<label>Password<input name="password" type="password" autocomplete="current-password" required></label></div>
+<button>Sign in</button></form>
+</section>
+<p id="status" role="status"></p>
+<section id="workspace" hidden>
+<h2>Repository access</h2>
+<form id="connect">
+<div class="grid"><label>Project name<input name="name" required maxlength="100"></label>
+<label>Local directory<input name="path" required maxlength="500" placeholder="Enter an absolute local path"></label></div>
+<label><span><input name="approved" type="checkbox" required> Allow read-only access to this local directory</span></label>
+<button>Connect and index project</button>
+</form>
+<label>Connected project<select id="project-select"><option value="">Configured project</option></select></label>
+<button id="index">Re-index selected project</button> <button id="disconnect" disabled>Disconnect selected project</button>
+<p id="project" role="status"></p>
+<form id="investigate"><div class="grid">
+<label>Investigation mode<select name="mode" id="mode"><option value="API">API failure</option><option value="LOGS">Logs or stack trace</option></select></label>
+<label>HTTP method<select name="method" id="method"><option value="">Choose a method</option><option>GET</option><option>POST</option><option>PUT</option><option>PATCH</option><option>DELETE</option><option>HEAD</option><option>OPTIONS</option></select></label>
+<label>Endpoint or URL<input name="endpoint" id="route" maxlength="500"></label>
+<label>HTTP status<input name="httpStatus" type="number" min="100" max="599"></label>
+<label>Deployed version (optional)<input name="deployedVersion" maxlength="100"></label>
+</div><label>Logs or stack trace<textarea id="logs" name="logs" rows="5" maxlength="18000"></textarea></label>
+<label>Read a .log or .txt file<input id="log-file" type="file" accept=".log,.txt"></label>
+<label>Error description and expected behavior (optional)<textarea name="description" rows="2" maxlength="1500"></textarea></label>
+<div class="grid"><label>API response<textarea name="response" rows="4" maxlength="5000"></textarea></label>
+<label>Request payload (optional)<textarea name="requestPayload" rows="4" maxlength="5000"></textarea></label></div>
+<button>Start investigation</button></form>
+</section>
+<section id="history" hidden><h2>Investigation history</h2><div id="results"></div>
+<nav aria-label="History pages"><button id="previous">Previous page</button> <button id="next">Next page</button></nav></section>
+</main>
+<script>
+const el = id => document.getElementById(id);
+const endpoint = '/api/v3/investigations';
+let token, timer, page = 0, generation = 0;
+function append(parent, tag, text) {
+  const node = document.createElement(tag);
+  node.textContent = text;
+  parent.append(node);
+  return node;
+}
+async function request(path, options = {}) {
+  const headers = {'Content-Type': 'application/json'};
+  if (token) headers.Authorization = 'Bearer ' + token;
+  const response = await fetch(path, {...options, headers, cache:'no-store'});
+  if (!response.ok) {
+    const problem = await response.json().catch(() => ({}));
+    throw Error(problem.message || 'HTTP ' + response.status);
+  }
+  if (response.status === 204) return;
+  return response.json();
+}
+function showSource(parent, path, code, start, focus) {
+  append(parent, 'h4', focus >= start ? path + ':' + focus : path);
+  const lines = append(parent, 'pre', '');
+  code.split('\n').forEach((line, offset) => {
+    const number = start + offset;
+    append(lines, number === focus ? 'mark' : 'span', number + '  ' + line);
+    lines.append('\n');
+  });
+}
+function show(item) {
+  const card = document.createElement('article');
+  append(card,'h3','#' + item.id + ' · ' + item.status + (item.endpoint ? ' · ' + item.endpoint : ''));
+  if (item.stage) append(card,'p',item.stage);
+  if (item.error) append(card,'p',item.error);
+  const report = item.report;
+  if (!report) return card;
+  append(card,'p',report.errorType + ' · ' + report.verification + ' · ' + report.validation);
+  if (report.assessment) append(card,'p',report.assessment.replaceAll('_',' '));
+  for (const condition of report.validationConditions || []) {
+    append(card,'p',condition.file + ':' + condition.line + ' · ' + condition.input + ' makes ' +
+      condition.condition + ' ' + condition.rejectionConditionTrue + ' (source-level check)');
+  }
+  for (const source of report.reportedLocations) {
+    append(card,'p',source.className + '#' + source.methodName + ' · ' + source.matchStatus);
+    showSource(card,source.filePath,source.methodSource,source.methodStartLine,source.lineNumber);
+  }
+  const calls = append(card,'details','');
+  append(calls,'summary','Candidate call paths');
+  append(calls,'p',report.searchNote || (report.callPath.length ? 'Candidate dependencies'
+      : 'This saved investigation contains no resolved call path. Check its submitted evidence.'));
+  for (const edge of report.callPath) {
+    append(calls,'p',edge.caller.className + '#' + edge.caller.signature + ' → ' + edge.call + ' → ' +
+      (edge.candidates.map(c => c.className + '#' + c.signature).join(', ') || 'Unresolved'));
+  }
+  for (const method of report.candidates) {
+    append(calls,'p',method.file + ':' + method.startLine + ' · ' + method.signature);
+  }
+  if (report.rankedLocations?.length) {
+    const locations = append(card,'details','');
+    append(locations,'summary','Ranked source candidates');
+    locations.open = true;
+    for (const candidate of report.rankedLocations) {
+      const method = report.candidates[candidate.candidate - 1];
+      append(locations,'p',method.className + '#' + method.signature + ' · ' + candidate.reason);
+      showSource(locations,candidate.file,method.code,method.startLine,candidate.line);
+    }
+  }
+  const finding = report.finding;
+  if (!finding) return card;
+  append(card,'h4','Root cause hypothesis');
+  append(card,'p',finding.cause);
+  append(card,'p',finding.confidence + ' confidence · ' + finding.justification);
+  for (const [label, value] of Object.entries({Evidence:finding.evidence, Alternatives:finding.alternatives,
+      'Missing evidence':finding.missingEvidence, Prevention:finding.prevention})) {
+    if (value) { append(card,'h4',label); append(card,'p',value); }
+  }
+  const original = report.candidates[finding.candidate - 1];
+  if (original && finding.replacement) {
+    const comparison = append(card,'div','');
+    comparison.className = 'grid';
+    showSource(append(comparison,'div',''),original.file,original.code,original.startLine);
+    const replacement = append(comparison,'div','');
+    append(replacement,'h4','Suggested Java · FIX_SUGGESTED · ' + report.validation);
+    append(replacement,'pre',finding.replacement);
+    append(replacement,'p',finding.fixExplanation);
+    const copy = append(replacement,'button','Copy suggestion');
+    copy.onclick = async () => {
+      try { await navigator.clipboard.writeText(finding.replacement); } catch (error) { el('status').textContent = error.message; }
+    };
+  }
+  return card;
+}
+async function refresh(current) {
+  try {
+    const data = await request(endpoint + '?page=' + page);
+    if (current !== generation) return;
+    const container = el('results');
+    const open = new Set([...container.querySelectorAll('article')].filter(a => a.querySelector('details')?.open)
+      .map(a => a.dataset.id));
+    container.replaceChildren(...data.content.map(item => {
+      const card = show(item);
+      card.dataset.id = item.id;
+      const details = card.querySelector('details');
+      if (details) details.open = open.has(card.dataset.id);
+      return card;
+    }));
+    if (!data.content.length) append(container,'p','No investigations on this page.');
+    el('previous').disabled = data.first;
+    el('next').disabled = data.last;
+    if (data.content.some(item => ['PENDING','PROCESSING'].includes(item.status))) {
+      timer = setTimeout(() => refresh(current), 4000);
+    }
+  } catch (error) { if (current === generation) el('status').textContent = error.message; }
+}
+function load() { clearTimeout(timer); refresh(++generation); }
+el('previous').onclick = () => { page--; load(); };
+el('next').onclick = () => { page++; load(); };
+el('login').onsubmit = async event => {
+  event.preventDefault();
+  try {
+    token = (await request('/api/v1/users/login',{method:'POST',body:JSON.stringify(Object.fromEntries(new FormData(event.target)))})).token;
+    event.target.reset();
+    el('workspace').hidden = el('history').hidden = false;
+    el('status').textContent = 'Signed in.';
+    load();
+    await loadProjects();
+  } catch (error) { token = null; el('status').textContent = 'Sign-in failed · ' + error.message; }
+};
+el('index').onclick = async () => {
+  el('project').textContent = 'Indexing…';
+  try {
+    const id = el('project-select').value;
+    const p = id ? await request(endpoint + '/projects/' + id + '/index',{method:'POST'})
+        : await request(endpoint + '/project');
+    showProject(p);
+  } catch (error) { el('project').textContent = 'Indexing failed · ' + error.message; }
+};
+let connected = [];
+function showProject(p) {
+  el('project').textContent = p.name + ' · ' + (p.files ?? p.indexedFiles) + ' files · ' + p.classes +
+    ' classes · ' + p.methods + ' methods · ' + p.failedFiles + ' unreadable or invalid files';
+}
+async function loadProjects(selected = el('project-select').value) {
+  connected = await request(endpoint + '/projects');
+  const select = el('project-select');
+  select.replaceChildren();
+  append(select,'option','Configured project').value = '';
+  for (const project of connected) append(select,'option',project.name).value = project.id;
+  select.value = connected.some(project => project.id === selected) ? selected : '';
+  select.onchange();
+}
+el('project-select').onchange = () => {
+  const project = connected.find(item => item.id === el('project-select').value);
+  el('disconnect').disabled = !project;
+  if (project) showProject(project);
+  else el('project').textContent = 'Using the operator-configured project.';
+};
+el('connect').onsubmit = async event => {
+  event.preventDefault();
+  const data = new FormData(event.target);
+  const submit = event.target.querySelector('button');
+  submit.disabled = true;
+  el('project').textContent = 'Indexing local Java files…';
+  try {
+    const p = await request(endpoint + '/projects',{method:'POST',body:JSON.stringify({
+      name: data.get('name').trim(), path: data.get('path').trim(), approved: data.has('approved')
+    })});
+    await loadProjects(p.id);
+  } catch (error) { el('project').textContent = error.message; }
+  finally { submit.disabled = false; }
+};
+el('disconnect').onclick = async () => {
+  const id = el('project-select').value;
+  if (!id) return;
+  try { await request(endpoint + '/projects/' + id,{method:'DELETE'}); await loadProjects(''); }
+  catch (error) { el('project').textContent = error.message; }
+};
+el('mode').onchange = () => {
+  const apiMode = el('mode').value === 'API';
+  el('method').required = el('route').required = apiMode;
+  el('logs').required = !apiMode;
+};
+el('mode').onchange();
+el('log-file').onchange = async () => {
+  const file = el('log-file').files[0];
+  if (!file) return;
+  if (!/\.(log|txt)$/i.test(file.name) || file.size > 18000) {
+    el('status').textContent = 'Choose a .log or .txt file up to 18 KB.';
+    el('log-file').value = '';
+    return;
+  }
+  try { el('logs').value = await file.text(); el('status').textContent = 'Log file loaded into the form.'; }
+  catch (error) { el('status').textContent = error.message; }
+};
+el('investigate').onsubmit = async event => {
+  event.preventDefault();
+  const submit = event.target.querySelector('button');
+  submit.disabled = true;
+  try {
+    const entries = Object.fromEntries([...new FormData(event.target)]
+      .map(([key,value]) => [key,value.trim()]).filter(([,value]) => value));
+    if (entries.mode === 'LOGS') {
+      for (const key of ['method', 'endpoint', 'httpStatus', 'requestPayload', 'response']) delete entries[key];
+    }
+    const projectId = el('project-select').value;
+    if (projectId) entries.projectId = projectId;
+    if (entries.httpStatus) entries.httpStatus = Number(entries.httpStatus);
+    if (entries.method) entries.method = entries.method.toUpperCase();
+    const record = await request(endpoint,{method:'POST',body:JSON.stringify(entries)});
+    el('status').textContent = 'Queued investigation #' + record.id;
+    page = 0; load();
+  } catch (error) { el('status').textContent = 'Submission failed · ' + error.message; }
+  finally { submit.disabled = false; }
+};
+</script>
+</body>
+</html>

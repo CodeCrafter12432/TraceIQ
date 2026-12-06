@@ -1,0 +1,39 @@
+{
+  "name": "traceiq-local",
+  "displayName": "TraceIQ Local Investigations",
+  "version": "0.1.0",
+  "publisher": "traceiq-local",
+  "engines": {
+    "vscode": "^1.95.0"
+  },
+  "main": "./extension.js",
+  "categories": [
+    "Other"
+  ],
+  "activationEvents": [],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false
+    }
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "traceiq.login",
+        "title": "TraceIQ: Sign in"
+      },
+      {
+        "command": "traceiq.connect",
+        "title": "TraceIQ: Approve current workspace"
+      },
+      {
+        "command": "traceiq.investigate",
+        "title": "TraceIQ: Investigate selected text or API response"
+      },
+      {
+        "command": "traceiq.results",
+        "title": "TraceIQ: Open investigation result"
+      }
+    ]
+  }
+}

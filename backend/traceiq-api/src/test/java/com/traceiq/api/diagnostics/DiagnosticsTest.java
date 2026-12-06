@@ -150,7 +150,8 @@ class DiagnosticsTest {
         var ollama = mock(OllamaService.class);
         var repository = mock(AnalysisRepository.class);
         var consumer = new AnalysisConsumer(repository, ollama, mapper,
-                new DiagnosticProcessor(source(), ollama, mapper, repository));
+                new DiagnosticProcessor(source(), ollama, mapper, repository),
+                mock(com.traceiq.api.investigation.InvestigationProcessor.class));
         var analysis = new Analysis();
         analysis.setUser(new User("Demo", OWNER, "unused"));
         analysis.setDiagnosticEvent(event(TRACE));

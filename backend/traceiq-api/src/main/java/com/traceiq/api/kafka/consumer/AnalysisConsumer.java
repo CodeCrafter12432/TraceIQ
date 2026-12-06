@@ -13,6 +13,7 @@ import com.traceiq.api.analysis.entity.AnalysisStatus;
 import com.traceiq.api.analysis.repository.AnalysisRepository;
 import com.traceiq.api.kafka.event.AnalysisRequestedEvent;
 import com.traceiq.api.diagnostics.DiagnosticProcessor;
+import com.traceiq.api.investigation.InvestigationProcessor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -20,26 +21,22 @@ import org.slf4j.LoggerFactory;
 public class AnalysisConsumer {
     private static final Logger LOG = LoggerFactory.getLogger(AnalysisConsumer.class);
 
-    private static final String TOPIC =
-            "traceiq.analysis.requested";
-
-    private static final String GROUP_ID =
-            "traceiq-analysis-workers";
-
     private final AnalysisRepository analysisRepository;
     private final OllamaService ollamaService;
     private final ObjectMapper objectMapper;
     private final DiagnosticProcessor diagnosticProcessor;
+    private final InvestigationProcessor investigationProcessor;
 
     public AnalysisConsumer(
             AnalysisRepository analysisRepository,
             OllamaService ollamaService,
             ObjectMapper objectMapper,
-            DiagnosticProcessor diagnosticProcessor) {
+            DiagnosticProcessor diagnosticProcessor, InvestigationProcessor investigationProcessor) {
 
         this.analysisRepository = analysisRepository;
         this.ollamaService = ollamaService;
         this.diagnosticProcessor = diagnosticProcessor;
+        this.investigationProcessor = investigationProcessor;
         this.objectMapper = objectMapper.copy()
                 .configure(
                         DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES,
@@ -48,8 +45,8 @@ public class AnalysisConsumer {
     }
 
     @KafkaListener(
-            topics = TOPIC,
-            groupId = GROUP_ID
+            topics = "${traceiq.kafka.analysis-topic:traceiq.analysis.requested}",
+            groupId = "${spring.kafka.consumer.group-id:traceiq-analysis-workers}"
     )
     public void processAnalysis(
             AnalysisRequestedEvent event) {
@@ -68,6 +65,15 @@ public class AnalysisConsumer {
 
             analysis.setStatus(AnalysisStatus.PROCESSING);
             analysisRepository.save(analysis);
+
+            if (analysis.getInvestigationInput() != null) {
+                analysis.setInvestigationError(null);
+                investigationProcessor.process(analysis);
+                analysis.setInvestigationStage("Investigation completed");
+                analysis.setStatus(AnalysisStatus.COMPLETED);
+                analysisRepository.save(analysis);
+                return;
+            }
 
             if (analysis.getDiagnosticEvent() != null) {
                 diagnosticProcessor.process(analysis);
@@ -111,8 +117,13 @@ public class AnalysisConsumer {
             analysisRepository.save(analysis);
 
         } catch (Exception e) {
+            if (analysis.getInvestigationInput() != null) {
+                analysis.setInvestigationError("Failed while "
+                        + java.util.Objects.toString(analysis.getInvestigationStage(), "processing evidence")
+                        + " (" + e.getClass().getSimpleName() + ")");
+            }
 
-            if (analysis.getDiagnosticEvent() != null) {
+            if (analysis.getDiagnosticEvent() != null || analysis.getInvestigationInput() != null) {
                 LOG.warn("Diagnostic processing attempt failed for ID {} ({})", analysisId,
                         e.getClass().getSimpleName());
             }
@@ -126,7 +137,7 @@ public class AnalysisConsumer {
             throw new RuntimeException(
                     "Analysis processing failed for ID "
                             + analysisId + " (" + e.getClass().getSimpleName() + ")",
-                    analysis.getDiagnosticEvent() == null ? e : null
+                            analysis.getDiagnosticEvent() == null && analysis.getInvestigationInput() == null ? e : null
             );
         }
     }

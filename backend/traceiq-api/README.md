@@ -1,5 +1,33 @@
 # TraceIQ
 
+TraceIQ V3 investigates error evidence from independent Java repositories. Sign in to the dashboard, connect a repository under the configured approved directory, and select the project. Upload or paste a log, or submit the HTTP method, endpoint and API evidence. Kafka queues the investigation, and the dashboard shows progress, matching source frames, ranked candidate call paths and any suggested correction. Local Ollama analyzes selected evidence when warranted.
+
+| Version | Workflow |
+| --- | --- |
+| V1 | Submit a failed HTTP request description for asynchronous analysis. |
+| V2 | Capture runtime exceptions from an integrated app and match their frames to source. |
+| V3 | Investigate pasted evidence from an approved Java repository without adding instrumentation to it. |
+
+- [V3 setup and demo](DEMO_GUIDE.md#v3-independent-banking-demo)
+- [V3 implementation](V3_IMPLEMENTATION.md)
+- [Test report](V3_TEST_REPORT.md)
+- [V3 learning guide and interview questions](V3_LEARNING_GUIDE.md)
+- [VS Code extension](vscode-traceiq/README.md)
+
+### V3 architecture
+
+```mermaid
+flowchart LR
+  D[Local dashboard] -->|JWT and evidence| A[Spring Boot API]
+  A --> P[(PostgreSQL)]
+  A -->|Investigation ID| K[Kafka]
+  K --> W[Investigation worker]
+  W -->|Read approved source| J[JavaParser index and evidence]
+  W -->|Selected evidence| O[Local Ollama]
+  W -->|Stages and report| P
+  P --> A
+```
+
 TraceIQ V2 adds automatic Spring MVC exception capture, version-aware source lookup and owner-scoped diagnostic reports with local Ollama fix suggestions.
 
 - [Run the local demo](DEMO_GUIDE.md)

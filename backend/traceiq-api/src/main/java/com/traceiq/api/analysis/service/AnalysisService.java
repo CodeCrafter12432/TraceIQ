@@ -1,6 +1,7 @@
 package com.traceiq.api.analysis.service;
 
 import java.time.LocalDateTime;
+import java.util.Optional;
 
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -19,6 +20,8 @@ import com.traceiq.api.analysis.entity.AnalysisStatus;
 import com.traceiq.api.analysis.repository.AnalysisRepository;
 import com.traceiq.api.kafka.event.AnalysisRequestedEvent;
 import com.traceiq.api.kafka.producer.AnalysisProducer;
+import com.traceiq.api.diagnostics.DiagnosticEvent;
+import com.traceiq.api.diagnostics.DiagnosticReport;
 import com.traceiq.api.user.entity.User;
 import com.traceiq.api.user.repository.UserRepository;
 
@@ -67,6 +70,55 @@ public class AnalysisService {
         analysisProducer.sendAnalysisRequest(event);
 
         return mapToResponse(savedAnalysis);
+    }
+
+    public record DiagnosticView(Long id, AnalysisStatus status, DiagnosticEvent event, DiagnosticReport report) {}
+
+    public DiagnosticView submitDiagnostic(DiagnosticEvent event) {
+        DiagnosticEvent sanitized = event.sanitized();
+        Analysis analysis = new Analysis();
+        analysis.setUser(getCurrentUser());
+        analysis.setMethod(sanitized.method());
+        analysis.setUrl(sanitized.endpoint());
+        analysis.setStatusCode(sanitized.status());
+        analysis.setCreatedAt(LocalDateTime.now());
+        analysis.setStatus(AnalysisStatus.PENDING);
+        analysis.setDiagnosticEvent(sanitized);
+        Analysis saved = analysisRepository.save(analysis);
+        DiagnosticView accepted = diagnosticView(saved);
+        try {
+            analysisProducer.publish(new AnalysisRequestedEvent(saved.getId()))
+                    .whenComplete((result, error) -> {
+                        if (error != null) markPublishFailed(saved.getId());
+                    });
+        } catch (RuntimeException error) {
+            markPublishFailed(saved.getId());
+        }
+        return accepted;
+    }
+
+    private void markPublishFailed(Long id) {
+        analysisRepository.failPending(id, AnalysisStatus.PENDING, AnalysisStatus.FAILED);
+    }
+
+    public Page<DiagnosticView> getDiagnostics(int page, int size) {
+        if (page < 0 || size < 1 || size > 100) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid page or size");
+        }
+        return analysisRepository.findByUserAndDiagnosticEventIsNotNull(getCurrentUser(),
+                PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "id"))).map(this::diagnosticView);
+    }
+
+    public Optional<DiagnosticView> getDiagnostic(Long id) {
+        User user = getCurrentUser();
+        return analysisRepository.findById(id)
+                .filter(row -> row.getDiagnosticEvent() != null && row.getUser().getId().equals(user.getId()))
+                .map(this::diagnosticView);
+    }
+
+    private DiagnosticView diagnosticView(Analysis analysis) {
+        return new DiagnosticView(analysis.getId(), analysis.getStatus(),
+                analysis.getDiagnosticEvent(), analysis.getDiagnosticReport());
     }
 
     public Page<AnalysisResponse> getMyAnalyses(

@@ -1,6 +1,8 @@
 package com.traceiq.api.kafka.producer;
 
 import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.kafka.support.SendResult;
+import java.util.concurrent.CompletableFuture;
 import org.springframework.stereotype.Service;
 
 import com.traceiq.api.kafka.event.AnalysisRequestedEvent;
@@ -21,7 +23,11 @@ public class AnalysisProducer {
     public void sendAnalysisRequest(
             AnalysisRequestedEvent event) {
 
-        kafkaTemplate.send(
+        publish(event);
+    }
+
+    public CompletableFuture<SendResult<String, AnalysisRequestedEvent>> publish(AnalysisRequestedEvent event) {
+        return kafkaTemplate.send(
                 TOPIC,
                 event.getAnalysisId().toString(),
                 event

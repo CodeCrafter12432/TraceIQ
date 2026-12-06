@@ -12,9 +12,13 @@ import com.traceiq.api.analysis.entity.Analysis;
 import com.traceiq.api.analysis.entity.AnalysisStatus;
 import com.traceiq.api.analysis.repository.AnalysisRepository;
 import com.traceiq.api.kafka.event.AnalysisRequestedEvent;
+import com.traceiq.api.diagnostics.DiagnosticProcessor;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 @Service
 public class AnalysisConsumer {
+    private static final Logger LOG = LoggerFactory.getLogger(AnalysisConsumer.class);
 
     private static final String TOPIC =
             "traceiq.analysis.requested";
@@ -25,14 +29,17 @@ public class AnalysisConsumer {
     private final AnalysisRepository analysisRepository;
     private final OllamaService ollamaService;
     private final ObjectMapper objectMapper;
+    private final DiagnosticProcessor diagnosticProcessor;
 
     public AnalysisConsumer(
             AnalysisRepository analysisRepository,
             OllamaService ollamaService,
-            ObjectMapper objectMapper) {
+            ObjectMapper objectMapper,
+            DiagnosticProcessor diagnosticProcessor) {
 
         this.analysisRepository = analysisRepository;
         this.ollamaService = ollamaService;
+        this.diagnosticProcessor = diagnosticProcessor;
         this.objectMapper = objectMapper.copy()
                 .configure(
                         DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES,
@@ -50,16 +57,24 @@ public class AnalysisConsumer {
         Long analysisId = event.getAnalysisId();
 
         Analysis analysis =
-                analysisRepository.findById(analysisId)
-                        .orElseThrow(() ->
-                                new RuntimeException(
-                                        "Analysis not found: " + analysisId
-                                ));
+                analysisRepository.findWithUserById(analysisId)
+                        .orElse(null);
+
+        if (analysis == null || analysis.getStatus() == AnalysisStatus.COMPLETED) {
+            return;
+        }
 
         try {
 
             analysis.setStatus(AnalysisStatus.PROCESSING);
             analysisRepository.save(analysis);
+
+            if (analysis.getDiagnosticEvent() != null) {
+                diagnosticProcessor.process(analysis);
+                analysis.setStatus(AnalysisStatus.COMPLETED);
+                analysisRepository.save(analysis);
+                return;
+            }
 
             String prompt = buildPrompt(analysis);
 
@@ -97,6 +112,11 @@ public class AnalysisConsumer {
 
         } catch (Exception e) {
 
+            if (analysis.getDiagnosticEvent() != null) {
+                LOG.warn("Diagnostic processing attempt failed for ID {} ({})", analysisId,
+                        e.getClass().getSimpleName());
+            }
+
             analysis.setStatus(
                     AnalysisStatus.FAILED
             );
@@ -105,8 +125,8 @@ public class AnalysisConsumer {
 
             throw new RuntimeException(
                     "Analysis processing failed for ID "
-                            + analysisId,
-                    e
+                            + analysisId + " (" + e.getClass().getSimpleName() + ")",
+                    analysis.getDiagnosticEvent() == null ? e : null
             );
         }
     }

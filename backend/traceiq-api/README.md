@@ -1,5 +1,12 @@
 # TraceIQ
 
+TraceIQ V2 adds automatic Spring MVC exception capture, version-aware source lookup and owner-scoped diagnostic reports with local Ollama fix suggestions.
+
+- [Run the local demo](DEMO_GUIDE.md)
+- [Read the architecture](ARCHITECTURE.md)
+- [Review the V2 implementation and limits](V2_IMPLEMENTATION.md)
+- [Prepare for the presentation](INTERVIEW_NOTES.md)
+
 TraceIQ is an AI-powered backend application that helps developers analyze failed API requests and understand possible causes and fixes.
 
 The application captures API request/response information, stores the analysis request in PostgreSQL, processes the analysis asynchronously using Apache Kafka, and uses Ollama with Llama 3.2 to generate a structured explanation of the API failure.

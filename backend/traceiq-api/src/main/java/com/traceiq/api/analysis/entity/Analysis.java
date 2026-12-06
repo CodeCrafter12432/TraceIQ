@@ -3,6 +3,10 @@ package com.traceiq.api.analysis.entity;
 import java.time.LocalDateTime;
 
 import com.traceiq.api.user.entity.User;
+import com.traceiq.api.diagnostics.DiagnosticEvent;
+import com.traceiq.api.diagnostics.DiagnosticReport;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -42,6 +46,28 @@ public class Analysis {
 
     @Column(columnDefinition = "TEXT")
     private String responseBody;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    private DiagnosticEvent diagnosticEvent;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    private DiagnosticReport diagnosticReport;
+
+    public DiagnosticEvent getDiagnosticEvent() {
+        return diagnosticEvent;
+    }
+
+    public void setDiagnosticEvent(DiagnosticEvent diagnosticEvent) {
+        this.diagnosticEvent = diagnosticEvent;
+    }
+
+    public DiagnosticReport getDiagnosticReport() {
+        return diagnosticReport;
+    }
+
+    public void setDiagnosticReport(DiagnosticReport diagnosticReport) {
+        this.diagnosticReport = diagnosticReport;
+    }
 
     @Column
     private String errorType;

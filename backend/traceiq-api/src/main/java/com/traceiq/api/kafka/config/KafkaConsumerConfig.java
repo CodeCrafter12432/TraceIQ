@@ -23,7 +23,7 @@ public class KafkaConsumerConfig {
          *
          * Retry 1 → wait 3 seconds
          * Retry 2 → wait 3 seconds
-         * Retry 3 → give up
+         * After Retry 2 → give up
          */
         FixedBackOff backOff =
                 new FixedBackOff(
@@ -35,7 +35,7 @@ public class KafkaConsumerConfig {
          * After retries are exhausted, publish the
          * failed message to:
          *
-         * traceiq.analysis.requested.DLT
+         * traceiq.analysis.requested-dlt
          */
         DeadLetterPublishingRecoverer recoverer =
                 new DeadLetterPublishingRecoverer(

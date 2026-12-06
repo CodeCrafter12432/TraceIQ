@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Diagnostics | TraceIQ</title>
+<style>
+  :root { font-family: system-ui,sans-serif; color: #182833; background: #eff4f4; }
+  body { margin: 0; }
+  header { padding: 18px max(24px, calc((100% - 1080px)/2)); color: white; background: #162d37; }
+  main { max-width: 1080px; margin: auto; padding: 24px; }
+  section, article { padding: 20px; background: white; border: 1px solid #d3dfdf; border-radius: 12px; margin-bottom: 16px; }
+  h1 { margin: 4px 0 20px; font-size: 2.4rem; letter-spacing: -.04em; }
+  h2 { margin-top: 0; }
+  form { display: flex; align-items: end; flex-wrap: wrap; gap: 12px; }
+  label { display: grid; gap: 5px; flex: 1; min-width: 160px; }
+  input, button { font: inherit; padding: 9px 12px; border: 1px solid #9baeb2; border-radius: 6px; }
+  button { background: #14665f; color: white; cursor: pointer; }
+  article { overflow-wrap: anywhere; }
+  pre { padding: 14px; background: #ebf1f2; overflow: auto; border-radius: 6px; }
+  mark { display: block; background: #ffe4a4; color: #241b06; }
+  .meta { color: #3e5661; }
+</style>
+</head>
+<body>
+<header><strong>TraceIQ</strong></header>
+<main>
+<h1>Runtime diagnostics</h1>
+<section>
+<form id="access">
+<label>Bearer token<input id="token" required type="password" autocomplete="off"></label>
+<button>Load reports</button>
+</form>
+<p id="status" role="status"></p>
+</section>
+<div id="reports"></div>
+</main>
+<script>
+const token = document.querySelector('#token');
+const status = document.querySelector('#status');
+const reports = document.querySelector('#reports');
+let refresh;
+let generation = 0;
+
+function append(parent, tag, value, className) {
+  const element = document.createElement(tag);
+  element.textContent = value;
+  if (className) element.className = className;
+  parent.append(element);
+  return element;
+}
+
+function render(diagnostic) {
+  const {id, status, event, report} = diagnostic;
+  const article = document.createElement('article');
+  append(article, 'h2', event.exceptionType);
+  append(article, 'p', '#' + id + ' · ' + status + ' · ' + event.application +
+      ' · ' + event.method + ' ' + event.endpoint + ' · HTTP ' + event.status, 'meta');
+  append(article, 'p', event.timestamp + ' · ' + event.correlationId, 'meta');
+
+  if (report) {
+    append(article, 'p', report.locationStatus + ' · ' + report.fixStatus, 'meta');
+    if (report.location) {
+      const location = report.location;
+      append(article, 'h3', location.file + ':' + location.line);
+      append(article, 'p', location.className + '#' + location.method + ' · cause depth ' + location.causeDepth);
+      const code = append(article, 'pre', '');
+      location.context.split('\n').forEach((line, index) => {
+        const number = location.contextStart + index;
+        append(code, number === location.line ? 'mark' : 'span', number + '  ' + line);
+        code.append('\n');
+      });
+    }
+    if (report.finding) {
+      const f = report.finding;
+      append(article, 'h3', 'Inferred root cause · ' + f.severity);
+      append(article, 'p', f.rootCause);
+      append(article, 'p', f.errorExplanation);
+      append(article, 'h3', 'Suggested Java code');
+      append(article, 'p', 'TraceIQ has not compiled or run this suggestion.', 'meta');
+      append(article, 'pre', f.correctedCode);
+      for (const [label, value] of Object.entries({
+        'Fix explanation': f.fixExplanation, Evidence: f.evidence,
+        Uncertainties: f.uncertainties, Prevention: f.prevention
+      })) {
+        if (!value) continue;
+        append(article, 'h3', label);
+        append(article, 'p', value);
+      }
+    }
+  }
+  const trace = append(article, 'details', '');
+  append(trace, 'summary', 'Captured stack trace');
+  append(trace, 'pre', event.stackTrace);
+  return article;
+}
+
+async function load(credential, current) {
+  try {
+    const response = await fetch('/api/v2/diagnostics', {
+      headers: {Authorization: 'Bearer ' + credential}, cache: 'no-store'
+    });
+    if (!response.ok) throw new Error('HTTP ' + response.status);
+    const page = await response.json();
+    if (current !== generation) return;
+    const openReports = Array.from(reports.querySelectorAll('article')).filter(
+        article => article.querySelector('details').open).map(article => article.dataset.id);
+    reports.replaceChildren(...page.content.map(item => {
+      const article = render(item);
+      article.dataset.id = item.id;
+      article.querySelector('details').open = openReports.includes(String(item.id));
+      return article;
+    }));
+    status.textContent = page.content.length ? 'Showing recent reports. Refreshes every 4 seconds.' :
+        'No reports yet. Trigger a fault in the demo application.';
+    refresh = setTimeout(() => load(credential, current), 4000);
+  } catch (error) {
+    if (current !== generation) return;
+    reports.replaceChildren();
+    status.textContent = 'Could not load reports (' + error.message + ').';
+  }
+}
+
+document.querySelector('#access').addEventListener('submit', event => {
+  event.preventDefault();
+  clearTimeout(refresh);
+  reports.replaceChildren();
+  status.textContent = 'Loading reports…';
+  load(token.value.trim(), ++generation);
+});
+</script>
+</body>
+</html>

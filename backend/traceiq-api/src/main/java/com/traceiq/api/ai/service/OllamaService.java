@@ -1,6 +1,7 @@
 package com.traceiq.api.ai.service;
 
 import java.util.List;
+import java.util.Map;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -37,6 +38,19 @@ public class OllamaService {
                         "json"
                 );
 
+        return chat(request);
+    }
+
+    public String analyzeStructured(String instructions, String input, Map<String, Object> schema) {
+        return chat(Map.of(
+                "model", model,
+                "messages", List.of(new OllamaMessage("system", instructions), new OllamaMessage("user", input)),
+                "stream", false,
+                "format", schema,
+                "options", Map.of("temperature", 0, "num_ctx", 2048, "num_predict", 640)));
+    }
+
+    private String chat(Object request) {
         OllamaChatResponse response =
                 ollamaRestClient
                         .post()

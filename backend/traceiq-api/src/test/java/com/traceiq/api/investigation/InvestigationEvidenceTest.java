@@ -32,6 +32,9 @@ class InvestigationEvidenceTest {
         var generic = new InvestigationInput(null, "{\"status\":500,\"error\":\"Internal Server Error\"}",
                 "{\"cents\":1000}", "POST", "/api/payments", 500, null);
         assertThat(InvestigationProcessor.routeOnlyFailure(generic, logs.parse(generic.response()))).isTrue();
+        var statusText = new InvestigationInput(null, "500 Internal Server Error", "{\"cents\":1000}",
+                "POST", "/api/payments", 500, null);
+        assertThat(InvestigationProcessor.routeOnlyFailure(statusText, logs.parse(statusText.response()))).isTrue();
         assertThat(InvestigationProcessor.routeOnlyFailure(generic, logs.parse("""
                 java.lang.NullPointerException
                     at sample.Service.pay(Service.java:31)
@@ -177,14 +180,6 @@ class InvestigationEvidenceTest {
         assertThat(new InvestigationInput("password: hunter2", "{\"accountNumber\":\"XYZ\"}",
                 "email=dev@example.test", null, null, null, null).sanitized().toString())
                 .doesNotContain("hunter2", "XYZ", "dev@example.test");
-        String response = """
-                {"candidate":1,"cause":"Null tier","evidence":"Tier accessor","confidence":"LOW",
-                "justification":"One frame","replacement":"return STANDARD;","fixExplanation":"Fallback",
-                "alternatives":"","missingEvidence":"Contract","prevention":"Test missing tier"}
-                """;
-        assertThat(processor.validate(response, 1).candidate()).isEqualTo(1);
-        assertThatThrownBy(() -> processor.validate(response, 0)).isInstanceOf(IOException.class);
-        assertThatThrownBy(() -> processor.validate(response + "{}", 1)).isInstanceOf(IOException.class);
         assertThat(InvestigationProcessor.isJavaBody("{ return value == null ? 0 : value.length(); }")).isTrue();
         assertThat(InvestigationProcessor.isJavaBody("Replace with an @ExceptionHandler")).isFalse();
         assertThat(InvestigationProcessor.replaceStatement(
@@ -196,6 +191,80 @@ class InvestigationEvidenceTest {
                 "String tier() {\n" + statement + "\n}", statement, 1,
                 "Cannot invoke because the return value of \"Account.tier()\" is null", "STANDARD"))
                 .contains("var traceiqReceiver = account.tier();", "\"STANDARD\"", "traceiqReceiver.toUpperCase()");
+    }
+
+    @Test
+    void rejectsClaimsThatAreOutsideTheEvidenceContract() throws IOException {
+        var mapper = new ObjectMapper();
+        var claim = new EvidenceSelection.Claim("POSSIBLE_SOURCE_FAILURE", "src/Storage.java", "read()", 17,
+                java.util.List.of("source:1"), java.util.List.of("guard:2:9"), "RUNTIME_TRACE", "LOW", "");
+        var allowed = java.util.List.of(claim);
+        String valid = mapper.writeValueAsString(claim);
+        assertThat(EvidenceSelection.validate(mapper, valid, allowed)).isEqualTo(claim);
+        for (String invalid : java.util.List.of(
+                valid.replace("POSSIBLE_SOURCE_FAILURE", "1000 is less than 0"),
+                valid.replace("guard:2:9", "guard:2:8"),
+                valid.replace("src/Storage.java", "src/Unrelated.java"),
+                valid.replace("read()", "other()"), valid.replace(":17", ":18"),
+                valid.replace("LOW", "HIGH"), valid.replace("RUNTIME_TRACE", ""),
+                valid.substring(0, valid.length() - 3), valid + "{}")) {
+            assertThatThrownBy(() -> EvidenceSelection.validate(mapper, invalid, allowed)).isInstanceOf(IOException.class);
+        }
+    }
+
+    @Test
+    void retriesInvalidModelOutputWithContradictionAndFallsBackSafely() {
+        var model = org.mockito.Mockito.mock(com.traceiq.api.ai.service.OllamaService.class);
+        var processor = new InvestigationProcessor(null, logs, mapper, evidence, model, new ObjectMapper(),
+                "owner@example.test", "", URI.create("http://127.0.0.1:11434"), null, null);
+        var abstain = new EvidenceSelection.Claim("INSUFFICIENT_EVIDENCE", "", "", 0,
+                java.util.List.of(), java.util.List.of("guard:1:9"), "RUNTIME_TRACE", "LOW", "");
+        var guard = new RepositoryEvidence.ValidationCondition(1, "Service.java", 9, "amount < 0", "amount = 1000", false);
+        var log = logs.parse("Internal Server Error");
+        var match = org.mockito.ArgumentCaptor.forClass(String.class);
+        org.mockito.Mockito.when(model.selectInvestigationEvidence(org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyMap()))
+                .thenReturn("{\"hypothesis\":\"1000 is less than 0\"}", "{\"hypothesis\":");
+        assertThat(processor.selectEvidence(java.util.List.of(abstain), java.util.List.of(),
+                java.util.List.of(guard), log, java.util.List.of())).isEqualTo(abstain);
+        org.mockito.Mockito.verify(model, org.mockito.Mockito.times(2)).selectInvestigationEvidence(
+                org.mockito.ArgumentMatchers.anyString(), match.capture(), org.mockito.ArgumentMatchers.anyMap());
+        assertThat(match.getAllValues().getLast()).contains("Previous output was invalid", "amount = 1000", "amount < 0");
+    }
+
+    @Test
+    void forwardsRequestValuesThroughBankingCallsAndRanksAnIndependentProject() throws IOException {
+        var index = indexing.buildIndex(Path.of("banking-demo").toRealPath());
+        var endpoints = evidence.endpoints(index, "POST", "/api/payments");
+        var edges = evidence.calls(index, endpoints);
+        var json = new ObjectMapper();
+        for (int amount : new int[]{-1, 0, 1000}) {
+            var bindings = evidence.requestBindings(index, endpoints, edges,
+                    json.readTree("{\"account\":\"SYNTH-01\",\"cents\":" + amount + "}"));
+            var methods = bindings.keySet().stream().toList();
+            var conditions = evidence.validationConditions(methods, methods.stream().map(method ->
+                    (com.fasterxml.jackson.databind.JsonNode) json.valueToTree(bindings.get(method))).toList());
+            assertThat(conditions).singleElement().satisfies(condition -> {
+                assertThat(condition.input()).isEqualTo("cents = " + amount);
+                assertThat(condition.rejectionConditionTrue()).isEqualTo(amount < 0);
+            });
+            assertThat(bindings.entrySet()).anySatisfy(binding -> {
+                assertThat(binding.getKey().signature()).isEqualTo("find(String)");
+                assertThat(binding.getValue().get("reference").asText()).isEqualTo("SYNTH-01");
+            });
+            if (amount > 0) {
+                var ranked = evidence.rank(methods, java.util.List.of(), conditions);
+                assertThat(ranked).noneMatch(candidate -> candidate.file().endsWith("TransactionService.java"));
+                var first = ranked.getFirst();
+                assertThat(first.file()).endsWith("AccountService.java");
+                assertThat(evidence.literalNullReceiver(index, methods.get(first.candidate() - 1), first.statement(), edges, bindings))
+                        .hasValueSatisfying(proof -> assertThat(proof).contains("AccountRepository.java", "to null"));
+            }
+        }
+        var inventory = indexing.buildIndex(Path.of("inventory-demo").toRealPath());
+        var stock = evidence.endpoints(inventory, "GET", "/api/stock/UNKNOWN");
+        assertThat(evidence.calls(inventory, stock)).anySatisfy(edge -> assertThat(edge.candidates())
+                .anyMatch(method -> method.file().endsWith("StockService.java")));
     }
 
     private void write(String name, String source) throws IOException {

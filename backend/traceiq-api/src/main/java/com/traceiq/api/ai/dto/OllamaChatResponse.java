@@ -5,6 +5,10 @@ public class OllamaChatResponse {
     private String model;
     private OllamaMessage message;
     private boolean done;
+    @com.fasterxml.jackson.annotation.JsonProperty("done_reason")
+    private String doneReason;
+
+    public String getDoneReason() { return doneReason; }
 
     public OllamaChatResponse() {
     }

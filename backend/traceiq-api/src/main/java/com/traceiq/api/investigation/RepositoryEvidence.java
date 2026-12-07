@@ -4,12 +4,16 @@ import com.github.javaparser.JavaParser;
 import com.github.javaparser.ParserConfiguration;
 import com.github.javaparser.ast.body.ClassOrInterfaceDeclaration;
 import com.github.javaparser.ast.body.MethodDeclaration;
+import com.github.javaparser.ast.body.RecordDeclaration;
+import com.github.javaparser.ast.expr.AssignExpr;
+import com.github.javaparser.ast.expr.UnaryExpr;
 import com.github.javaparser.ast.body.VariableDeclarator;
 import com.github.javaparser.ast.expr.MethodCallExpr;
 import com.github.javaparser.ast.expr.StringLiteralExpr;
 import com.github.javaparser.ast.expr.BinaryExpr;
 import com.github.javaparser.ast.stmt.IfStmt;
 import com.github.javaparser.ast.stmt.ThrowStmt;
+import com.github.javaparser.ast.stmt.ReturnStmt;
 import com.traceiq.api.codebase.model.JavaFileMetadata;
 import com.traceiq.api.codebase.model.MethodMetadata;
 import com.traceiq.api.codebase.model.RepositoryIndex;
@@ -58,9 +62,14 @@ public class RepositoryEvidence {
     }
 
     public List<ValidationCondition> validationConditions(List<MethodRef> methods, JsonNode request) {
-        if (request == null || !request.isObject()) return List.of();
+        return validationConditions(methods, Collections.nCopies(methods.size(), request));
+    }
+
+    List<ValidationCondition> validationConditions(List<MethodRef> methods, List<JsonNode> requests) {
         List<ValidationCondition> results = new ArrayList<>();
         for (int i = 0; i < methods.size(); i++) {
+            JsonNode request = requests.get(i);
+            if (request == null || !request.isObject()) continue;
             var ref = methods.get(i);
             var parsed = parser().parseMethodDeclaration(ref.code()).getResult();
             if (parsed.isEmpty()) continue;
@@ -91,7 +100,165 @@ public class RepositoryEvidence {
         return List.copyOf(results);
     }
 
+    /** Propagate explicit request bindings along unique calls. Unknown transformations stay unknown. */
+    Map<MethodRef, Map<String, JsonNode>> requestBindings(RepositoryIndex index, List<MethodRef> endpoints,
+            List<CallEdge> edges, JsonNode request) {
+        if (request == null || !request.isObject() || endpoints.size() != 1) return Map.of();
+        var root = endpoints.getFirst();
+        var declarations = new HashMap<MethodRef, MethodDeclaration>();
+        var values = new LinkedHashMap<MethodRef, Map<String, JsonNode>>();
+        var routes = parser().parseMethodDeclaration(root.code()).getResult();
+        if (routes.isEmpty()) return Map.of();
+        declarations.put(root, routes.get());
+        var parameters = new HashMap<String, JsonNode>();
+        routes.get().getParameters().stream().filter(parameter ->
+                parameter.getAnnotationByName("RequestBody").isPresent()
+                        && simpleRecord(index, parameter.getTypeAsString()).isPresent()).forEach(parameter ->
+                        parameters.put(parameter.getNameAsString(), request));
+        if (parameters.isEmpty()) return Map.of();
+        values.put(root, parameters);
+        for (var edge : edges) {
+            var source = values.get(edge.caller());
+            if (source == null || edge.candidates().size() != 1) continue;
+            var target = edge.candidates().getFirst();
+            if (values.containsKey(target) || edges.stream().filter(other -> other.candidates().contains(target)).count() != 1) continue;
+            var caller = declarations.get(edge.caller());
+            var callee = parser().parseMethodDeclaration(target.code()).getResult().orElse(null);
+            if (callee == null) continue;
+            var matching = caller.findAll(MethodCallExpr.class).stream().filter(call ->
+                    call.getNameAsString().equals(edge.call()) && call.getArguments().size() == callee.getParameters().size()).toList();
+            if (matching.size() != 1) continue;
+            var arguments = new HashMap<String, JsonNode>();
+            for (int i = 0; i < callee.getParameters().size(); i++) {
+                var expression = matching.getFirst().getArgument(i);
+                JsonNode value = null;
+                if (expression.isNameExpr()) {
+                    String name = expression.asNameExpr().getNameAsString();
+                    if (stable(caller, name)) value = source.get(name);
+                } else if (expression.isMethodCallExpr()) {
+                    var accessor = expression.asMethodCallExpr();
+                    var scope = accessor.getScope().filter(valueScope -> valueScope.isNameExpr());
+                    if (scope.isPresent() && accessor.getArguments().isEmpty()) {
+                        String name = scope.get().asNameExpr().getNameAsString();
+                        var dto = source.get(name);
+                        if (dto != null && dto.isObject() && stable(caller, name) && caller.getParameterByName(name)
+                                .flatMap(parameter -> simpleRecord(index, parameter.getTypeAsString()))
+                                .filter(record -> record.getParameters().stream().anyMatch(parameter ->
+                                        parameter.getNameAsString().equals(accessor.getNameAsString()))).isPresent()) {
+                            value = dto.get(accessor.getNameAsString());
+                        }
+                    }
+                }
+                String parameter = callee.getParameter(i).getNameAsString();
+                if (value != null && stable(callee, parameter)) arguments.put(parameter, value);
+            }
+            if (!arguments.isEmpty()) {
+                values.put(target, arguments);
+                declarations.put(target, callee);
+            }
+        }
+        return values;
+    }
+
+    private boolean stable(MethodDeclaration method, String name) {
+        return method.findAll(AssignExpr.class).stream().noneMatch(assign -> assign.getTarget().toString().equals(name))
+                && method.findAll(UnaryExpr.class).stream().noneMatch(operator ->
+                        operator.getExpression().toString().equals(name) && Set.of(UnaryExpr.Operator.PREFIX_INCREMENT,
+                                UnaryExpr.Operator.PREFIX_DECREMENT, UnaryExpr.Operator.POSTFIX_INCREMENT,
+                                UnaryExpr.Operator.POSTFIX_DECREMENT).contains(operator.getOperator()));
+    }
+
+    private Optional<RecordDeclaration> simpleRecord(RepositoryIndex index, String name) {
+        var files = index.classes().entrySet().stream().filter(entry ->
+                entry.getKey().equals(name) || entry.getKey().endsWith("." + name))
+                .flatMap(entry -> entry.getValue().stream()).distinct().toList();
+        if (files.size() != 1) return Optional.empty();
+        return unit(index, files.getFirst()).stream().flatMap(unit -> unit.findAll(RecordDeclaration.class).stream())
+                .filter(record -> name.equals(record.getNameAsString()) || name.endsWith("." + record.getNameAsString()))
+                .filter(record -> record.getAnnotations().isEmpty() && record.getMethods().isEmpty()
+                        && record.getConstructors().isEmpty() && record.getCompactConstructors().isEmpty()
+                        && record.getParameters().stream().allMatch(parameter -> parameter.getAnnotations().isEmpty()))
+                .findFirst();
+    }
+
+    /** Recognize immutable literal lookups, without simulating database or external calls. */
+    Optional<String> literalNullReceiver(RepositoryIndex index, MethodRef method, String statement,
+            List<CallEdge> edges, Map<MethodRef, Map<String, JsonNode>> bindings) {
+        var expression = parser().parseStatement(statement).getResult().filter(ReturnStmt.class::isInstance)
+                .map(ReturnStmt.class::cast).flatMap(ReturnStmt::getExpression);
+        if (expression.isEmpty() || !expression.get().isMethodCallExpr()) return Optional.empty();
+        var accessor = expression.get().asMethodCallExpr().getScope().filter(scope -> scope.isMethodCallExpr())
+                .map(scope -> scope.asMethodCallExpr()).orElse(null);
+        if (accessor == null || !accessor.getArguments().isEmpty() || accessor.getScope().isEmpty()
+                || !accessor.getScope().get().isNameExpr()) return Optional.empty();
+        String variable = accessor.getScope().get().asNameExpr().getNameAsString();
+        var parsed = parser().parseMethodDeclaration(method.code()).getResult();
+        if (parsed.isEmpty() || !stable(parsed.get(), variable)) return Optional.empty();
+        var declarations = parsed.get().findAll(VariableDeclarator.class).stream()
+                .filter(local -> local.getNameAsString().equals(variable)).toList();
+        if (declarations.size() != 1) return Optional.empty();
+        var initializer = declarations.getFirst().getInitializer().filter(value -> value.isMethodCallExpr())
+                .map(value -> value.asMethodCallExpr()).orElse(null);
+        if (initializer == null || !initializer.getNameAsString().equals("orElseThrow")) return Optional.empty();
+        var lookup = initializer.getScope().filter(scope -> scope.isMethodCallExpr()).map(scope -> scope.asMethodCallExpr()).orElse(null);
+        if (lookup == null || lookup.getArguments().size() != 1 || !lookup.getArgument(0).isNameExpr()) return Optional.empty();
+        var matches = edges.stream().filter(edge -> edge.caller().file().equals(method.file())
+                && edge.caller().startLine() == method.startLine() && edge.call().equals(lookup.getNameAsString())).toList();
+        if (matches.size() != 1 || matches.getFirst().candidates().size() != 1) return Optional.empty();
+        var target = matches.getFirst().candidates().getFirst();
+        var getter = parser().parseMethodDeclaration(target.code()).getResult().orElse(null);
+        if (getter == null || getter.getParameters().size() != 1 || getter.getBody().isEmpty()
+                || getter.getBody().get().getStatements().size() != 1) return Optional.empty();
+        String parameter = getter.getParameter(0).getNameAsString();
+        var key = bindings.getOrDefault(target, Map.of()).get(parameter);
+        if (key == null || !key.isTextual()) return Optional.empty();
+        var returned = getter.getBody().get().getStatement(0);
+        if (!returned.isReturnStmt()) return Optional.empty();
+        var returns = returned.asReturnStmt().getExpression().filter(value -> value.isMethodCallExpr())
+                .map(value -> value.asMethodCallExpr()).orElse(null);
+        if (returns == null || !returns.getNameAsString().equals("ofNullable") || returns.getArguments().size() != 1
+                || !returns.getScope().map(Object::toString).orElse("").equals("Optional")
+                || !returns.getArgument(0).isMethodCallExpr()) return Optional.empty();
+        var get = returns.getArgument(0).asMethodCallExpr();
+        if (!get.getNameAsString().equals("get") || get.getArguments().size() != 1
+                || !get.getArgument(0).toString().equals(parameter) || get.getScope().isEmpty()
+                || !get.getScope().get().isNameExpr()) return Optional.empty();
+        String fieldName = get.getScope().get().asNameExpr().getNameAsString();
+        var files = index.classes().getOrDefault(target.className(), List.of());
+        if (files.size() != 1 || !files.getFirst().imports().containsAll(List.of("import java.util.Map;", "import java.util.Optional;"))) return Optional.empty();
+        String simpleClass = target.className().substring(target.className().lastIndexOf('.') + 1);
+        var maps = types(index, files.getFirst()).stream().filter(type -> type.getNameAsString().equals(simpleClass))
+                .flatMap(type -> type.getFields().stream()).filter(field -> field.isPrivate() && field.isFinal())
+                .flatMap(field -> field.getVariables().stream()).filter(field -> field.getNameAsString().equals(fieldName))
+                .flatMap(field -> field.getInitializer().stream()).filter(value -> value.isMethodCallExpr())
+                .map(value -> value.asMethodCallExpr()).filter(call -> call.getNameAsString().equals("of")
+                        && call.getScope().map(Object::toString).orElse("").equals("Map")).toList();
+        if (maps.size() != 1) return Optional.empty();
+        var entries = maps.getFirst().getArguments();
+        for (int i = 0; i + 1 < entries.size(); i += 2) {
+            if (!entries.get(i).isStringLiteralExpr() || !entries.get(i).asStringLiteralExpr().asString().equals(key.asText())
+                    || !entries.get(i + 1).isObjectCreationExpr()) continue;
+            var constructor = entries.get(i + 1).asObjectCreationExpr();
+            var record = simpleRecord(index, constructor.getTypeAsString()).orElse(null);
+            if (record == null || constructor.getArguments().size() != record.getParameters().size()) return Optional.empty();
+            for (int component = 0; component < record.getParameters().size(); component++) {
+                if (record.getParameter(component).getNameAsString().equals(accessor.getNameAsString())
+                        && constructor.getArgument(component).isNullLiteralExpr()) {
+                    return Optional.of("The submitted value follows the indexed call path to " + target.file()
+                            + ":" + target.startLine() + ". Its literal lookup initializes the record component read by "
+                            + accessor + " to null. This is source evidence for the candidate.");
+                }
+            }
+        }
+        return Optional.empty();
+    }
+
     public List<SourceCandidate> rank(List<MethodRef> methods, List<SourceMatch> frames) {
+        return rank(methods, frames, List.of());
+    }
+
+    public List<SourceCandidate> rank(List<MethodRef> methods, List<SourceMatch> frames,
+            List<ValidationCondition> conditions) {
         List<SourceCandidate> results = new ArrayList<>();
         for (int i = 0; i < methods.size(); i++) {
             var method = methods.get(i);
@@ -103,10 +270,23 @@ public class RepositoryEvidence {
                         "Reported stack frame (" + source.matchStatus() + ")", 100));
                 continue;
             }
+            int candidate = i + 1;
+            var excluded = new HashSet<Integer>();
+            parser().parseMethodDeclaration(method.code()).getResult().ifPresent(parsed -> {
+                for (var branch : parsed.findAll(IfStmt.class)) {
+                    int start = method.startLine() + branch.getBegin().orElseThrow().line - 1;
+                    if (conditions.stream().anyMatch(condition -> condition.candidate() == candidate
+                            && condition.line() == start && !condition.rejectionConditionTrue())) {
+                        int end = method.startLine() + branch.getThenStmt().getEnd().orElseThrow().line - 1;
+                        for (int line = start; line <= end; line++) excluded.add(line);
+                    }
+                }
+            });
             var lines = method.code().lines().toList();
             SourceCandidate best = new SourceCandidate(i + 1, method.file(), method.startLine(), "",
                     "Method found along an endpoint, error-text or dependency search", 1);
             for (int n = 0; n < lines.size(); n++) {
+                if (excluded.contains(method.startLine() + n)) continue;
                 String text = lines.get(n).strip();
                 if (text.startsWith("//") || text.startsWith("*")) continue;
                 boolean dereference = text.matches(".*\\)\\s*\\.\\s*\\w+\\(.*") && !text.contains(".orElse");
@@ -119,7 +299,7 @@ public class RepositoryEvidence {
                             : validation ? "Validation or explicit exception path" : "Optional or missing-record path", score);
                 }
             }
-            results.add(best);
+            if (excluded.isEmpty() || best.score() > 1) results.add(best);
         }
         return results.stream().sorted(Comparator.comparingInt(SourceCandidate::score).reversed()).toList();
     }
@@ -220,15 +400,18 @@ public class RepositoryEvidence {
     }
 
     private List<ClassOrInterfaceDeclaration> types(RepositoryIndex index, JavaFileMetadata file) {
+        return unit(index, file).map(unit -> unit.findAll(ClassOrInterfaceDeclaration.class)).orElse(List.of());
+    }
+
+    private Optional<com.github.javaparser.ast.CompilationUnit> unit(RepositoryIndex index, JavaFileMetadata file) {
         Path root = Path.of(index.projectRoot());
         try {
             Path original = Path.of(file.filePath());
             Path actual = original.toRealPath();
-            if (!actual.equals(original) || !actual.startsWith(root) || Files.size(actual) > 250_000) return List.of();
-            return parser().parse(actual).getResult().map(unit -> unit.findAll(ClassOrInterfaceDeclaration.class))
-                    .orElse(List.of());
+            if (!actual.equals(original) || !actual.startsWith(root) || Files.size(actual) > 250_000) return Optional.empty();
+            return parser().parse(actual).getResult();
         } catch (IOException e) {
-            return List.of();
+            return Optional.empty();
         }
     }
 

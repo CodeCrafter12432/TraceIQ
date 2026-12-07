@@ -50,7 +50,18 @@ public class OllamaService {
                 "options", Map.of("temperature", 0, "num_ctx", 2048, "num_predict", 640)));
     }
 
+    public String selectInvestigationEvidence(String instructions, String input, Map<String, Object> schema) {
+        return chat(Map.of("model", model,
+                "messages", List.of(new OllamaMessage("system", instructions), new OllamaMessage("user", input)),
+                "stream", false, "format", schema,
+                "options", Map.of("temperature", 0, "num_ctx", 4096, "num_predict", 1024)), true);
+    }
+
     private String chat(Object request) {
+        return chat(request, false);
+    }
+
+    private String chat(Object request, boolean rejectTruncation) {
         OllamaChatResponse response =
                 ollamaRestClient
                         .post()
@@ -68,6 +79,9 @@ public class OllamaService {
             );
         }
 
+        if (rejectTruncation && (!response.isDone() || "length".equals(response.getDoneReason()))) {
+            throw new IllegalStateException("Ollama did not complete the investigation response");
+        }
         return response.getMessage().getContent();
     }
 }

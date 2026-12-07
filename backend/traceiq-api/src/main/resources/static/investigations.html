@@ -127,7 +127,7 @@ function show(item) {
   append(card,'h4','Root cause hypothesis');
   append(card,'p',finding.cause);
   append(card,'p',finding.confidence + ' confidence · ' + finding.justification);
-  for (const [label, value] of Object.entries({Evidence:finding.evidence, Alternatives:finding.alternatives,
+  for (const [label, value] of Object.entries({Evidence:finding.evidence, 'Other evidence':finding.alternatives,
       'Missing evidence':finding.missingEvidence, Prevention:finding.prevention})) {
     if (value) { append(card,'h4',label); append(card,'p',value); }
   }

@@ -48,6 +48,20 @@ The independent demo starts through BankingApplication. PaymentController routes
 
 ## Boundaries
 
+### Exception-specific evidence
+
+`ExceptionAnalysis` interprets JVM messages after source mapping. The processor uses a usable mapped frame before constrained model selection and keeps the source-version label. The established null-receiver correction still requires a matching JVM message, the mapped method and one documented fallback. Other rule results explain the observed failure and give conditional guidance when the correct behavior depends on the application's contract. Unknown or unrecognized messages retain the frame and exception details without a speculative correction.
+
+The arithmetic rule finds integer division and remainder in indexed Java statements. It uses literal numbers or known request arguments propagated through the existing bounded call graph. The rule avoids promoting floating-point division and treats request-only arithmetic as a candidate. A mapped JVM `/ by zero` message can identify the failing operation even without a request payload. If multiple operations share the same source line, the result preserves ambiguity.
+
+### Evidence validation after investigation 59
+
+Generic server errors, including `500 Internal Server Error`, produce a source-based hypothesis and an explicit runtime-evidence gap. The server follows unique direct arguments from a Spring request body using simple record accessors. It evaluates supported integer guards with those bindings and excludes definitively false rejection branches from the candidate ranking. For an immutable literal lookup returning a simple record, it can also identify a null component in the indexed source. These are conclusions about the indexed code and supplied input.
+
+For model-assisted cases, the backend supplies complete allowed claims. Each contains a candidate file, method and line, support and contradiction references, missing evidence, confidence and a fix field. The response must exactly match an allowed claim as JSON. The backend retries once with the conflicting evidence and then shows the deterministic ranking and missing evidence. The dashboard explanations are composed from validated facts and are not bounded by the former 130-character model fields. The inference wrapper rejects incomplete Ollama responses. Java suggestions are generated only by the existing source-grounded correction paths and retain `NOT_VALIDATED`.
+
+This analysis is bounded. It does not resolve arbitrary DTO transformations, aliases, dynamic dispatch, database reads or the deployed build from request text. Investigation 59 predates this policy and remains in history for comparison.
+
 Source versions are compared using optional operator and evidence labels. A label match is not cryptographic proof of the deployed source. Call resolution is a bounded JavaParser-based approximation using the source index. Same-arity overloads and duplicate classes remain candidates. Dynamic dispatch, deep data flow and configuration indexing are not complete. Package-private and external-library calls can be unresolved.
 
 Redaction recognizes common credential formats and fields. It cannot identify arbitrary private data in free-form source or logs. Use synthetic or reviewed inputs. The model cannot run commands or apply edits. V3 reports code as suggested and unvalidated. Automated multi-file patch application, isolated external builds and regression execution are not implemented. Run approved external tests only in a separate copy with explicit authorization.

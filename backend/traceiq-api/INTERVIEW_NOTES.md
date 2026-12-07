@@ -1,6 +1,6 @@
 # Interview notes
 
-Use the [V3 learning guide](V3_LEARNING_GUIDE.md) to review the classes, pipeline and 34 practice questions.
+Use the [V3 learning guide](V3_LEARNING_GUIDE.md) to review the pipeline, the [file-by-file guide](V3_FILE_BY_FILE_GUIDE.md) to find code, and the [57 interview questions](V3_INTERVIEW_QUESTIONS.md) to practice.
 
 **How does V3 work without instrumentation?** A developer connects an approved directory, chooses it in the dashboard, and submits a log or API details. JavaParser indexes Spring routes and method ranges. The worker starts at the matching route or stack frame and traces candidate calls across classes. The banking and inventory fixtures provide ordinary HTTP responses and Spring Boot logs.
 
@@ -16,8 +16,8 @@ Use the [V3 learning guide](V3_LEARNING_GUIDE.md) to review the classes, pipelin
 
 **How does TraceIQ find the failing line?** A frame includes a class, method, filename and line when the JVM has debug information. The package selects a directory. TraceIQ checks the version and canonical path and confirms the line exists before extracting the excerpt.
 
-**What does verified mean?** The stack frame maps to an actual line in the configured snapshot. The model infers the cause and suggests a change. In the division example, the exception and expression support a zero divisor. The synthetic endpoint's documented contract says to return zero for an empty order set.
+**What does verified mean?** A mapped frame aligns with a line in the indexed source. A JVM message can support a specific cause even when the deployed build identifier is unknown. In the orders division replay, the matched expression and `/ by zero` message support a zero divisor. The report gives conditional guidance because the right behavior for zero depends on the business contract.
 
-**How do we reduce hallucinations?** We pass nearby source, keep the original line outside model control, request structured JSON and reject output that disagrees with the error type or original statement.
+**How do we reduce hallucinations?** Deterministic source and JVM evidence take precedence. When V3 asks Ollama to choose a hypothesis, the whole JSON response must match an allowed claim. Unsupported selections and incomplete output are rejected.
 
-**When is a fix tested?** A reviewed patch needs a successful build and a regression test that reproduces the original fault and asserts the intended behavior. Those steps belong in an isolated copy or CI job.
+**When is a fix tested?** In the release verification, the exact banking guard was compiled in an isolated copy and tested against the original fault and HTTP controls. The dashboard retains `NOT_VALIDATED` because the external verification is outside its built-in workflow.

@@ -1,5 +1,7 @@
 # V3 test report
 
+The later exception-analysis run is detailed in [V3 final verification](V3_FINAL_VERIFICATION.md#exception-reasoning-follow-up). It includes original-report replays, live dispatch HTTP failures and JVM traces, diagnostic misses from the first pass, and a separate compilation and HTTP check of the banking suggestion.
+
 The pre-change V3 baseline passed 39 tests across the existing scanner, Java source parser, repository index, project integration and log parser.
 
 The first V3 integration build passed all 73 backend Maven tests. The follow-up suite passed 74, including a literal business-error search test. The suite included the previous V1 and V2 checks and ran against a separate PostgreSQL test database. The independent synthetic banking application compiled with Maven.
@@ -72,3 +74,11 @@ An isolated Maven compilation and behavioral smoke test for the suggestion in re
 The exact null-tier replacement from report 49 compiled and passed the fallback, uppercase normal path and missing-account exception checks. The replacement was unchanged in 57 and 58. These independent checks do not change the persisted report status. The browser captures were produced from the live synthetic dashboard during the release run. The Git tree contains the textual evidence and test report.
 
 The release review checked owner-scoped reads, canonical containment, scanner budgets, escaped dashboard rendering, upload handling, bounded model input and Kafka retries. Live dead-letter replay remains outside this verification. The target source hashes were unchanged after investigation and existing database records were retained.
+
+## Evidence integrity regression
+
+Investigation 59's stored input used `500 Internal Server Error`. The former generic-error detector missed that wording. Its stored finding selected `pay(PaymentRequest)` while claiming the `cents < 0` guard rejected `1000`. The stored guard evaluation was false. The original cause and justification each stopped at the old 130-character field cap. The dashboard rendered both stored strings. The original raw Ollama exchange was not retained.
+
+- Browser report 60 replayed the exact API-only input. It ruled out the negative-amount branch, followed the request value to the repository's literal lookup, ranked `AccountService.paymentTier`, line 17, and stated that the exact runtime cause remained unknown. No fix was suggested.
+- Browser report 61 replayed the same input with the real pasted JVM trace. It identified the null return from `account.tier()` at line 17 and displayed the documented `STANDARD` guard as `FIX_SUGGESTED · NOT_VALIDATED`.
+- The full Maven suite passed 81 tests with zero failures, errors or skips. An initial packaging attempt hit a Windows lock on the running JAR. Packaging succeeded after releasing it and V3 restarted with the update. The live PostgreSQL and Kafka stores under `target` were preserved.

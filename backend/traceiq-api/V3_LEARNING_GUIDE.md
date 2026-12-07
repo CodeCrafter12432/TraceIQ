@@ -1,5 +1,9 @@
 # TraceIQ V3 learning guide
 
+For the complete release source index and 57 technical questions, see the [file-by-file guide](V3_FILE_BY_FILE_GUIDE.md) and [interview questions](V3_INTERVIEW_QUESTIONS.md). The [verification report](V3_FINAL_VERIFICATION.md) records the 83-test regression, live exception reports, missed API-only rankings and independently tested suggestions.
+
+The exception follow-up adds `ExceptionAnalysis`. The worker uses an indexed, mapped JVM frame before asking the model to select a generic hypothesis. For arithmetic, the rule distinguishes supported primitive integer operations from floating-point division. Request-only evidence can rank a zero divisor that follows through known arguments, while a parsed `/ by zero` JVM message and a matching source expression explain the reported failure. A rule can provide conditional guidance when the application has no documented behavior to justify a patch.
+
 ## Follow one investigation
 
 Start with a failed synthetic POST to `/api/payments`. In V3 the investigated application runs independently. TraceIQ receives evidence from the developer through the dashboard. It never calls the submitted URL. Spring Security authenticates the bearer token, the controller validates the evidence and project ownership, and PostgreSQL stores the pending investigation. The submission returns HTTP 202. Kafka carries the analysis ID, and the consumer loads the saved row. The worker indexes the selected source tree, finds the route or matching stack frames, and traces possible calls. It saves stages as processing advances. When the evidence warrants model inference, the worker sends a limited set of candidates to local Ollama. The dashboard reads the owner-scoped report and renders the source, confidence, uncertainty and suggested correction.

@@ -31,3 +31,10 @@ build/
 
 ### VS Code ###
 .vscode/
+
+# Local demo configuration, protected credentials, logs and process state
+.traceiq-local/
+.env.*
+!.env.example
+*.tmp
+*.pid

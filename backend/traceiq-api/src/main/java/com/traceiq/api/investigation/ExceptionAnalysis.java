@@ -3,11 +3,19 @@ package com.traceiq.api.investigation;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.github.javaparser.JavaParser;
 import com.github.javaparser.ParserConfiguration;
+import com.github.javaparser.ast.Node;
 import com.github.javaparser.ast.body.MethodDeclaration;
+import com.github.javaparser.ast.body.TypeDeclaration;
 import com.github.javaparser.ast.expr.AssignExpr;
 import com.github.javaparser.ast.expr.BinaryExpr;
 import com.github.javaparser.ast.expr.Expression;
+import com.github.javaparser.ast.expr.LambdaExpr;
+import com.github.javaparser.ast.expr.ObjectCreationExpr;
 import com.github.javaparser.ast.expr.UnaryExpr;
+import com.github.javaparser.ast.stmt.BlockStmt;
+import com.github.javaparser.ast.stmt.CatchClause;
+import com.github.javaparser.ast.stmt.ForEachStmt;
+import com.github.javaparser.ast.stmt.ForStmt;
 import com.traceiq.api.investigation.model.ParsedLog;
 
 import java.util.List;
@@ -45,10 +53,14 @@ final class ExceptionAnalysis {
         var declaration = method.get();
         return declaration.findAll(BinaryExpr.class).stream()
                 .filter(expr -> expr.getOperator() == BinaryExpr.Operator.DIVIDE || expr.getOperator() == BinaryExpr.Operator.REMAINDER)
+                .filter(expr -> expr.findAncestor(MethodDeclaration.class).orElse(null) == declaration
+                        && expr.findAncestor(TypeDeclaration.class).isEmpty()
+                        && expr.findAncestor(ObjectCreationExpr.class).filter(call -> call.getAnonymousClassBody().isPresent()).isEmpty())
                 .filter(expr -> integral(declaration, expr.getLeft()) && integral(declaration, expr.getRight()))
                 .map(expr -> {
                     var right = expr.getRight();
-                    var value = right.isNameExpr() && stable(declaration, right.toString()) ? bindings.get(right.toString()) : null;
+                    var value = right.isNameExpr() && declaration.getParameterByName(right.toString()).isPresent()
+                            && stable(declaration, right.toString()) ? bindings.get(right.toString()) : null;
                     boolean zero = right.isIntegerLiteralExpr() && right.asIntegerLiteralExpr().asNumber().longValue() == 0
                             || right.isLongLiteralExpr() && right.asLongLiteralExpr().asNumber().longValue() == 0
                             || value != null && value.isIntegralNumber() && value.bigIntegerValue().signum() == 0;
@@ -58,9 +70,33 @@ final class ExceptionAnalysis {
     }
 
     private static boolean integral(MethodDeclaration method, Expression expr) {
-        return expr.isIntegerLiteralExpr() || expr.isLongLiteralExpr() || expr.isCharLiteralExpr()
-                || expr.isNameExpr() && method.getParameterByName(expr.toString())
-                        .map(parameter -> INTEGRAL.contains(parameter.getTypeAsString())).orElse(false);
+        if (expr.isIntegerLiteralExpr() || expr.isLongLiteralExpr() || expr.isCharLiteralExpr()) return true;
+        if (!expr.isNameExpr()) return false;
+        String name = expr.asNameExpr().getNameAsString();
+        var parameter = method.getParameterByName(name);
+        if (parameter.isPresent()) return INTEGRAL.contains(parameter.get().getTypeAsString());
+
+        // A preceding declaration in an enclosing block establishes the local's static type.
+        // Stop at scopes that may introduce a separate binding, such as lambda or catch parameters.
+        Node child = expr;
+        while (child.getParentNode().isPresent() && child != method) {
+            Node parent = child.getParentNode().orElseThrow();
+            if (parent instanceof BlockStmt block) {
+                for (var statement : block.getStatements()) {
+                    if (statement == child) break;
+                    if (statement.isExpressionStmt() && statement.asExpressionStmt().getExpression().isVariableDeclarationExpr()) {
+                        var variables = statement.asExpressionStmt().getExpression().asVariableDeclarationExpr().getVariables();
+                        var local = variables.stream().filter(variable -> variable.getNameAsString().equals(name)).findFirst();
+                        if (local.isPresent()) return INTEGRAL.contains(local.get().getTypeAsString());
+                    }
+                }
+            } else if (parent instanceof LambdaExpr || parent instanceof CatchClause
+                    || parent instanceof ForStmt || parent instanceof ForEachStmt) {
+                return false;
+            }
+            child = parent;
+        }
+        return false;
     }
 
     private static boolean stable(MethodDeclaration method, String name) {

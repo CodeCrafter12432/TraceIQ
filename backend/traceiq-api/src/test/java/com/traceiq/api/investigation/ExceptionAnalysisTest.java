@@ -11,6 +11,33 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class ExceptionAnalysisTest {
     @Test
+    void identifiesIntegerDivisionWithALocalOperandAndKeepsLexicalScope() {
+        var local = new RepositoryEvidence.MethodRef("Billing.java", "Billing", "split(int)", 12, 16, """
+                long split(int count) {
+                    long subtotal = calculate();
+                    return subtotal / count;
+                }
+                """);
+        var operations = ExceptionAnalysis.arithmetic(local, Map.of());
+        assertThat(operations).singleElement().satisfies(operation -> {
+            assertThat(operation.line()).isEqualTo(14);
+            assertThat(operation.divisor()).isEqualTo("count");
+            assertThat(operation.knownZero()).isFalse();
+        });
+        var log = new LogParser().parse("java.lang.ArithmeticException: / by zero");
+        assertThat(ExceptionAnalysis.diagnose(log, "", operations, 14)).hasValueSatisfying(result ->
+                assertThat(result.cause()).contains("count was zero"));
+
+        for (String body : List.of(
+                "double subtotal = calculate(); return subtotal / count;",
+                "{ long subtotal = 10L; } return subtotal / count;")) {
+            var unsupported = new RepositoryEvidence.MethodRef("Billing.java", "Billing", "split(int)", 1, 1,
+                    "double split(int count) { " + body + " }");
+            assertThat(ExceptionAnalysis.arithmetic(unsupported, Map.of())).isEmpty();
+        }
+    }
+
+    @Test
     void followsIntegralZeroAndDistinguishesFloatingPointAndReassignments() {
         for (String token : List.of("/", "%")) {
             var method = new RepositoryEvidence.MethodRef("Math.java", "Math", "run(int,int)", 12, 14,

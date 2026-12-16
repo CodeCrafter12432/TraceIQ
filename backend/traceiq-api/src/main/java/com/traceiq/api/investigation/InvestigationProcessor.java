@@ -87,11 +87,18 @@ public class InvestigationProcessor {
         String owner = analysis.getUser().getEmail();
         stage(analysis, "reading error information");
         String evidence = String.join("\n", value(input.logs()), value(input.response()));
-        ParsedLog log = evidence.isBlank() ? new ParsedLog("UNKNOWN", "", List.of()) : logs.parse(evidence);
+        ParsedLog parsed = evidence.isBlank() ? new ParsedLog("UNKNOWN", "", List.of()) : logs.parse(evidence);
+        var runtimeObservation = InvestigationRuntimeEvidence.interpret(input.logs(), input.httpStatus());
+        ParsedLog log = runtimeObservation.map(observation -> new ParsedLog(observation.exceptionType(),
+                observation.message(), parsed.stackFrames())).orElse(parsed);
+        boolean startupConnectionFailure = input.httpStatus() == null && input.endpoint() == null
+                && runtimeObservation.filter(observation ->
+                        observation.kind() == InvestigationRuntimeEvidence.Kind.CONNECTION_REFUSAL).isPresent();
         stage(analysis, "searching the approved repository");
         if (input.projectId() == null) authorize(owner);
         var index = input.projectId() == null ? projects.connectProject() : connected.index(owner, input.projectId());
-        var locations = mapper.map(index, log, input.deployedVersion(), input.projectId() == null ? sourceVersion : null);
+        var locations = startupConnectionFailure ? List.<SourceMatch>of()
+                : mapper.map(index, log, input.deployedVersion(), input.projectId() == null ? sourceVersion : null);
         stage(analysis, "identifying the endpoint and source frames");
         var seeds = new ArrayList<RepositoryEvidence.MethodRef>();
         for (var location : locations) {
@@ -117,7 +124,7 @@ public class InvestigationProcessor {
         seeds.addAll(matchingErrors);
         var endpoints = repositoryEvidence.endpoints(index, input.method(), input.endpoint());
         seeds.addAll(endpoints);
-        if (seeds.isEmpty() && !"UNKNOWN".equals(log.exceptionType())) {
+        if (seeds.isEmpty() && !startupConnectionFailure && !"UNKNOWN".equals(log.exceptionType())) {
             String name = log.exceptionType().substring(log.exceptionType().lastIndexOf('.') + 1);
             index.classes().values().stream().flatMap(List::stream).distinct()
                     .flatMap(file -> file.methods().stream().filter(m -> m.sourceCode().contains(name))
@@ -170,7 +177,8 @@ public class InvestigationProcessor {
                             .anyMatch(condition -> condition.candidate() == candidate.candidate())
                             ? 80 : candidate.score();
                 }).reversed()).toList();
-        String note = !rawEdges.isEmpty() ? "Calls show source candidates. Unresolved receivers are listed explicitly."
+        String note = startupConnectionFailure ? "The startup log identifies a database connection failure without locating a Java source defect."
+                : !rawEdges.isEmpty() ? "Calls show source candidates. Unresolved receivers are listed explicitly."
                 + (routeOnly ? " A generic server error supplies no exception details. Add a stack trace or a specific error message to distinguish the candidates." : "")
                 + (rawEdges.size() == 18 ? " The 18-edge traversal limit was reached." : "")
                 : seeds.isEmpty() ? input.endpoint() == null
@@ -187,7 +195,9 @@ public class InvestigationProcessor {
                 edges, null, candidates.isEmpty() ? "INSUFFICIENT_EVIDENCE" : "CANDIDATE_LOCATION", "NOT_VALIDATED",
                 note, ranked, conditions, assessment));
         Finding finding = documentedNullFinding(candidates, safeLocations, log).orElse(null);
-        if (finding == null) finding = runtimeFinding(candidates, safeLocations, log, math).orElse(null);
+        if (finding == null && runtimeObservation.isEmpty()) {
+            finding = runtimeFinding(candidates, safeLocations, log, math).orElse(null);
+        }
         String missing = log.stackFrames().isEmpty() ? "Provide a stack trace or specific exception details from the failing request."
                 : "Provide a deployed build identifier or additional runtime values if needed to resolve uncertainty.";
         if (finding != null) {
@@ -210,6 +220,11 @@ public class InvestigationProcessor {
                     "HIGH", "The observed success and source condition agree with the documented boundary defect.",
                     correction.replacement(), "Reject zero as well as negative values while preserving the positive path.",
                     "", "A deployed build identifier would confirm the source version.", "Test negative, zero and positive inputs.");
+        } else if (runtimeObservation.isPresent()) {
+            var observation = runtimeObservation.get();
+            finding = new Finding(0, observation.cause(), observation.support(), observation.confidence(),
+                    "The runtime logs support this observation without identifying an application source statement.",
+                    "", "", "", observation.missing(), "");
         } else if (input.httpStatus() != null && input.httpStatus() < 500 && log.stackFrames().isEmpty()
                 && (input.logs() == null || input.logs().isBlank())) {
             boolean clientError = input.httpStatus() >= 400;

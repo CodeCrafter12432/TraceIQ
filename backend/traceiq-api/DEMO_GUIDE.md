@@ -34,6 +34,40 @@ The first run creates ignored local settings in `.traceiq-local/settings.json`. 
 
 The status script reports whether each port is listening and whether its service responds. Stop closes only the V3 and banking JVMs that startup recorded, identifying each by PID and process start time. Shared PostgreSQL, Kafka and Ollama stay up. Running startup again reuses ready services. Logs and Maven build output are in `.traceiq-local`.
 
+## V3 ShopEase demonstration
+
+On the verification workstation, the separate V3 build and runtime configuration are in the ignored `.traceiq-local/v3-shopease-demo` directory. It uses the original TraceIQ database and Kafka stores. Its approved repository parent is `C:\Projects`, the common parent of the two checkouts. Repository registration still requires the configured owner, an explicit read-only approval and a canonical child path. Keep that broader parent limited to this local demonstration.
+
+~~~powershell
+Set-Location 'C:\Projects\TraceIQ\backend\traceiq-api'
+.\.traceiq-local\v3-shopease-demo\start-traceiq.ps1 -NoBrowser
+.\.traceiq-local\v3-shopease-demo\status-traceiq.ps1
+Set-Location 'C:\Projects\ShopEase'
+.\start-shopease.ps1 -Port 8092
+~~~
+
+Open the [V3 dashboard](http://127.0.0.1:8083/investigations.html), sign in as the existing V3 demo owner, and select **ShopEase**. To register it on a different workstation, set the approved parent in the local V3 launcher settings to a directory that contains the ShopEase checkout. Use **Connect project** and confirm read-only access. Open [the ShopEase catalog](http://127.0.0.1:8092/api/products) to check the app. Use a disposable ShopEase database for checkout experiments. Submit the observed request and HTTP response in **API failure** mode. For a combined comparison, keep that mode and add the matching runtime log to the logs field. Use **Logs or stack trace** for startup failures without an HTTP response. Keep the private ground truth outside the indexed repository and use it only when evaluating reports.
+
+### Recover the V3 demo broker on Windows
+
+If the existing broker stops with a Kafka log-retention error renaming an active index, start the same saved KRaft configuration with pruning and log cleaning paused for the local verification. Confirm that port 9092 is free and run the following from the TraceIQ backend directory before starting V3. The command uses the saved cluster metadata and does not format storage. This process-level setting is temporary. Review disk growth before using it for an extended period.
+
+~~~powershell
+$local = (Resolve-Path '.traceiq-local').Path
+$cfg = Get-Content "$local/settings.json" -Raw | ConvertFrom-Json
+$logging = ([uri](Join-Path $cfg.kafkaHome 'config/log4j.properties')).AbsoluteUri
+$libs = Join-Path $cfg.kafkaHome 'libs/*'
+$arguments = '-Xmx512m -Dlog4j.configuration=' + $logging +
+    ' -Dkafka.logs.dir="' + $local + '" -cp "' + $libs + '" kafka.Kafka "' +
+    $cfg.kafkaConfig + '" --override log.retention.ms=-1 --override log.retention.bytes=-1' +
+    ' --override log.cleaner.enable=false --override log.retention.check.interval.ms=86400000'
+Start-Process (Get-Command java).Source -ArgumentList $arguments -WorkingDirectory $cfg.kafkaHome `
+    -WindowStyle Hidden -RedirectStandardOutput "$local/kafka-recovery.out.log" `
+    -RedirectStandardError "$local/kafka-recovery.err.log"
+~~~
+
+See the [ShopEase verification report](V3_SHOPEASE_VERIFICATION.md) for the scenario outcomes and dead-letter recovery procedure.
+
 ## Investigate the synthetic banking case
 
 1. Sign in to V3 as `v3-demo@example.test` with the existing password.

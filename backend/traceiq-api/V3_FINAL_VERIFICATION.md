@@ -1,5 +1,7 @@
 # TraceIQ V3 final verification
 
+The [December 16 ShopEase verification](V3_SHOPEASE_VERIFICATION.md) extends the independent-repository checks below. It documents the V3-only runtime evidence rules, the disposable PostgreSQL regression, and the isolated Kafka dead-letter exercise.
+
 ## Exception reasoning follow-up
 
 The previous orders arithmetic reports already contained the JVM message `/ by zero` and valid `PricingService.split` frames. The processor only had a dedicated path for a documented null fallback. Other exceptions went through selection of a generic source candidate whose missing-evidence text always requested a trace. API-only ranking scored chained calls but had no score for a known integer zero divisor.

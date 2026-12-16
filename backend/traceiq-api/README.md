@@ -8,11 +8,14 @@ TraceIQ V3 investigates error evidence from independent Java repositories. Sign 
 | V2 | Capture runtime exceptions from an integrated app and match their frames to source. |
 | V3 | Investigate pasted evidence from an approved Java repository without adding instrumentation to it. |
 
-- [V3 setup and demo](DEMO_GUIDE.md#v3-independent-banking-demo)
+- [V3 setup and demo](DEMO_GUIDE.md#start-traceiq-v3)
+- [ShopEase verification](V3_SHOPEASE_VERIFICATION.md)
 - [V3 implementation](V3_IMPLEMENTATION.md)
 - [Test report](V3_TEST_REPORT.md)
 - [V3 learning guide and interview questions](V3_LEARNING_GUIDE.md)
 - [VS Code extension](vscode-traceiq/README.md)
+
+The ShopEase experiment uses a separate PostgreSQL database and supplies evidence manually. V3 distinguishes actionable runtime evidence from candidate source locations. JDBC refusal and duplicate-key observations can establish what happened without establishing a Java code defect. A handled client error can require the business contract and runtime values to tell whether the application behaved as intended. Any correction remains a suggestion unless independently tested.
 
 ### V3 architecture
 

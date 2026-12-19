@@ -18,6 +18,75 @@ import static org.assertj.core.api.Assertions.*;
 
 class InvestigationEvidenceTest {
     @Test
+    void followsNestedRequestRecordsToRejectingGuardsAndDiscountsKnownNonNullStringAccess() throws Exception {
+        write("example/Controller.java", """
+                package example;
+                @RestController
+                class Controller {
+                    private Handler handler;
+                    @PostMapping("/dispatch")
+                    void send(@RequestBody Handler.Dispatch body) { handler.send(body); }
+                }
+                """);
+        write("example/Handler.java", """
+                package example;
+                class Handler {
+                    record Dispatch(String agent, String note) {}
+                    void send(Dispatch body) {
+                        if (!"A".equals(body.agent())) {
+                            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown agent");
+                        }
+                        String text = body.note().strip();
+                    }
+                }
+                """);
+        var index = indexing.buildIndex(root);
+        var endpoints = evidence.endpoints(index, "POST", "/dispatch");
+        var edges = evidence.calls(index, endpoints);
+        var methods = edges.stream().flatMap(edge -> edge.candidates().stream()).distinct().toList();
+        assertThat(methods).hasSize(1);
+        var method = methods.getFirst();
+        var mapper = new ObjectMapper();
+        var bindings = evidence.requestBindings(index, endpoints, edges, mapper.readTree("{\"note\":\"Ready\"}"));
+        assertThat(evidence.literalRequestRejection(index, methods, bindings, 400)).hasValueSatisfying(guard -> {
+            assertThat(guard.field()).isEqualTo("agent");
+            assertThat(guard.expected()).isEqualTo("A");
+            assertThat(guard.message()).isEqualTo("Unknown agent");
+        });
+        assertThat(evidence.literalRequestRejection(index, methods, bindings, 409)).isEmpty();
+        var nonNull = evidence.knownNonNullStringAccess(index, method, bindings.get(method));
+        assertThat(nonNull).containsExactly(8);
+        assertThat(evidence.rank(methods, java.util.List.of(), java.util.List.of(), java.util.Map.of(1, nonNull)))
+                .singleElement().satisfies(candidate -> assertThat(candidate.line()).isNotEqualTo(8));
+        var valid = evidence.requestBindings(index, endpoints, edges, mapper.readTree("{\"agent\":\"A\",\"note\":null}"));
+        assertThat(evidence.literalRequestRejection(index, methods, valid, 400)).isEmpty();
+        assertThat(evidence.knownNonNullStringAccess(index, method, valid.get(method))).isEmpty();
+    }
+
+    @Test
+    void prioritizesExplicitRejectionCandidatesWithoutClaimingWhichGuardRan() {
+        var methods = java.util.List.of(
+                new RepositoryEvidence.MethodRef("Lookup.java", "Lookup", "find()", 1, 3,
+                        "String find() {\nreturn repository.get().name();\n}"),
+                new RepositoryEvidence.MethodRef("Dispatch.java", "Dispatch", "verify(String,String)", 10, 18, """
+                        void verify(String destination, String actual) {
+                            if (!destination.equals(actual)) {
+                                throw new IllegalStateException("Mismatch");
+                            }
+                            if (actual.isBlank()) {
+                                throw new IllegalArgumentException("Blank");
+                            }
+                        }
+                        """));
+        assertThat(evidence.rank(methods, java.util.List.of(), java.util.List.of(), java.util.Map.of(), true))
+                .first().satisfies(candidate -> {
+                    assertThat(candidate.file()).isEqualTo("Dispatch.java");
+                    assertThat(candidate.line()).isEqualTo(12);
+                    assertThat(candidate.reason()).contains("runtime branch is unknown", "Other explicit rejection lines", "15");
+                });
+    }
+
+    @Test
     void comparesIncomingJsonAgainstAnUnambiguousNestedRequestRecord() throws Exception {
         write("example/Controller.java", """
                 package example;

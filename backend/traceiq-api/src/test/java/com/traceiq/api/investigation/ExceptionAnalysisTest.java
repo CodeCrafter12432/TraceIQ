@@ -11,6 +11,34 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class ExceptionAnalysisTest {
     @Test
+    void explainsTheNullAccessorForASingleLocalInitializerWhenJvmEvidenceMatches() {
+        var log = new LogParser().parse("java.lang.NullPointerException: Cannot invoke \"String.strip()\" because the return value of \"example.Request.label()\" is null");
+        assertThat(ExceptionAnalysis.diagnose(log, "String label = request.label().strip();", List.of(), 4))
+                .hasValueSatisfying(result -> assertThat(result.cause()).contains("request.label() returned null"));
+        assertThat(ExceptionAnalysis.diagnose(log, "String label = request.other().strip();", List.of(), 4))
+                .hasValueSatisfying(result -> assertThat(result.cause()).doesNotContain("request.other()"));
+    }
+    @Test
+    void explainsAnExplicitGuardedRejectionOnlyWhenTheLiteralExceptionMatches() {
+        var source = new RepositoryEvidence.MethodRef("Dispatch.java", "Dispatch", "send(String,String)", 10, 15, """
+                void send(String requested, String expected) {
+                    if (!expected.equals(requested)) {
+                        throw new IllegalStateException("Destination mismatch");
+                    }
+                }
+                """);
+        var parser = new LogParser();
+        assertThat(ExceptionAnalysis.explicitRejection(parser.parse("java.lang.IllegalStateException: Destination mismatch] with root cause"),
+                source, 12)).hasValueSatisfying(result -> {
+                    assertThat(result.cause()).contains("Destination mismatch", "!expected.equals(requested)");
+                    assertThat(result.guidance()).contains("appropriate HTTP response", "accepted and rejected inputs");
+                });
+        assertThat(ExceptionAnalysis.explicitRejection(parser.parse("java.lang.IllegalStateException: Other"), source, 12)).isEmpty();
+        assertThat(ExceptionAnalysis.explicitRejection(parser.parse("java.lang.IllegalArgumentException: Destination mismatch"), source, 12)).isEmpty();
+        assertThat(ExceptionAnalysis.explicitRejection(parser.parse("java.lang.IllegalStateException: Destination mismatch"), source, 11)).isEmpty();
+    }
+
+    @Test
     void identifiesIntegerDivisionWithALocalOperandAndKeepsLexicalScope() {
         var local = new RepositoryEvidence.MethodRef("Billing.java", "Billing", "split(int)", 12, 16, """
                 long split(int count) {

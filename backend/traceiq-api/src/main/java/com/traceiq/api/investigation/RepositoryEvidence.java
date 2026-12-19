@@ -35,6 +35,55 @@ public class RepositoryEvidence {
     public record ValidationCondition(int candidate, String file, int line, String condition, String input,
                                       boolean rejectionConditionTrue) {}
     public record BoundaryCorrection(ValidationCondition evidence, String replacement) {}
+    record RequestRejection(int candidate, int line, String condition, String field, String expected, String message) {}
+
+    Optional<RequestRejection> literalRequestRejection(RepositoryIndex index, List<MethodRef> methods,
+            Map<MethodRef, Map<String, JsonNode>> bindings, int status) {
+        var http = org.springframework.http.HttpStatus.resolve(status);
+        if (http == null) return Optional.empty();
+        List<RequestRejection> matches = new ArrayList<>();
+        for (int i = 0; i < methods.size(); i++) {
+            var method = methods.get(i);
+            var values = bindings.entrySet().stream().filter(entry -> entry.getKey().file().equals(method.file())
+                    && entry.getKey().startLine() == method.startLine()).map(Map.Entry::getValue).findFirst().orElse(Map.of());
+            var parsed = parser().parseMethodDeclaration(method.code()).getResult();
+            if (values.isEmpty() || parsed.isEmpty() || parsed.get().getBody().isEmpty()) continue;
+            for (var statement : parsed.get().getBody().get().getStatements()) {
+                if (!statement.isIfStmt()) continue;
+                var branch = statement.asIfStmt();
+                var condition = branch.getCondition();
+                if (!condition.isUnaryExpr() || condition.asUnaryExpr().getOperator() != UnaryExpr.Operator.LOGICAL_COMPLEMENT
+                        || !condition.asUnaryExpr().getExpression().isMethodCallExpr()) continue;
+                var equals = condition.asUnaryExpr().getExpression().asMethodCallExpr();
+                if (!equals.getNameAsString().equals("equals") || equals.getScope().filter(scope -> scope.isStringLiteralExpr()).isEmpty()
+                        || equals.getArguments().size() != 1 || !equals.getArgument(0).isMethodCallExpr()) continue;
+                var accessor = equals.getArgument(0).asMethodCallExpr();
+                if (!accessor.getArguments().isEmpty() || accessor.getScope().filter(scope -> scope.isNameExpr()).isEmpty()) continue;
+                String parameter = accessor.getScope().orElseThrow().asNameExpr().getNameAsString();
+                String field = accessor.getNameAsString();
+                var dto = values.get(parameter);
+                String expected = equals.getScope().orElseThrow().asStringLiteralExpr().asString();
+                if (dto == null || !dto.isObject() || !stable(parsed.get(), parameter)
+                        || InvestigationRedaction.text(field + "=\"" + expected + "\"").contains("[REDACTED]")
+                        || parsed.get().getParameterByName(parameter).flatMap(p -> simpleRecord(index, p.getTypeAsString()))
+                                .filter(record -> record.getParameters().stream().anyMatch(p -> p.getNameAsString().equals(field)
+                                        && p.getTypeAsString().equals("String"))).isEmpty()) continue;
+                var supplied = dto.get(field);
+                if (supplied != null && !supplied.isNull()
+                        && (!supplied.isTextual() || supplied.asText().contains("[REDACTED]") || supplied.asText().equals(expected))) continue;
+                var body = branch.getThenStmt();
+                if (body.isBlockStmt() && body.asBlockStmt().getStatements().size() == 1) body = body.asBlockStmt().getStatement(0);
+                if (!body.isThrowStmt() || !body.asThrowStmt().getExpression().isObjectCreationExpr()) continue;
+                var thrown = body.asThrowStmt().getExpression().asObjectCreationExpr();
+                if (!thrown.getType().getNameAsString().equals("ResponseStatusException") || thrown.getArguments().size() != 2
+                        || !thrown.getArgument(0).toString().equals("HttpStatus." + http.name())
+                        || !thrown.getArgument(1).isStringLiteralExpr()) continue;
+                matches.add(new RequestRejection(i + 1, method.startLine() + body.getBegin().orElseThrow().line - 1,
+                        condition.toString(), field, expected, thrown.getArgument(1).asStringLiteralExpr().asString()));
+            }
+        }
+        return matches.size() == 1 ? Optional.of(matches.getFirst()) : Optional.empty();
+    }
 
     public Optional<BoundaryCorrection> positiveBoundaryCorrection(List<MethodRef> methods,
             List<ValidationCondition> conditions, Integer status) {
@@ -169,12 +218,15 @@ public class RepositoryEvidence {
     }
 
     private Optional<RecordDeclaration> simpleRecord(RepositoryIndex index, String name) {
+        String simpleName = name.substring(name.lastIndexOf('.') + 1);
         var files = index.classes().entrySet().stream().filter(entry ->
-                entry.getKey().equals(name) || entry.getKey().endsWith("." + name))
+                entry.getKey().equals(simpleName) || entry.getKey().endsWith("." + simpleName))
                 .flatMap(entry -> entry.getValue().stream()).distinct().toList();
         if (files.size() != 1) return Optional.empty();
         return unit(index, files.getFirst()).stream().flatMap(unit -> unit.findAll(RecordDeclaration.class).stream())
-                .filter(record -> name.equals(record.getNameAsString()) || name.endsWith("." + record.getNameAsString()))
+                .filter(record -> simpleName.equals(record.getNameAsString()))
+                .filter(record -> !name.contains(".") || record.getFullyQualifiedName()
+                        .filter(qualified -> qualified.equals(name) || qualified.endsWith("." + name)).isPresent())
                 .filter(record -> record.getAnnotations().isEmpty() && record.getMethods().isEmpty()
                         && record.getConstructors().isEmpty() && record.getCompactConstructors().isEmpty()
                         && record.getParameters().stream().allMatch(parameter -> parameter.getAnnotations().isEmpty()))
@@ -284,6 +336,16 @@ public class RepositoryEvidence {
 
     public List<SourceCandidate> rank(List<MethodRef> methods, List<SourceMatch> frames,
             List<ValidationCondition> conditions) {
+        return rank(methods, frames, conditions, Map.of());
+    }
+
+    List<SourceCandidate> rank(List<MethodRef> methods, List<SourceMatch> frames,
+            List<ValidationCondition> conditions, Map<Integer, Set<Integer>> nonNullLines) {
+        return rank(methods, frames, conditions, nonNullLines, false);
+    }
+
+    List<SourceCandidate> rank(List<MethodRef> methods, List<SourceMatch> frames,
+            List<ValidationCondition> conditions, Map<Integer, Set<Integer>> nonNullLines, boolean preferExplicitRejections) {
         List<SourceCandidate> results = new ArrayList<>();
         for (int i = 0; i < methods.size(); i++) {
             var method = methods.get(i);
@@ -314,7 +376,8 @@ public class RepositoryEvidence {
                 if (excluded.contains(method.startLine() + n)) continue;
                 String text = lines.get(n).strip();
                 if (text.startsWith("//") || text.startsWith("*")) continue;
-                boolean dereference = text.matches(".*\\)\\s*\\.\\s*\\w+\\(.*") && !text.contains(".orElse");
+                boolean dereference = text.matches(".*\\)\\s*\\.\\s*\\w+\\(.*") && !text.contains(".orElse")
+                        && !nonNullLines.getOrDefault(candidate, Set.of()).contains(method.startLine() + n);
                 boolean validation = text.startsWith("if (") || text.contains("throw new ");
                 boolean optional = text.contains(".get()") || text.contains(".orElseThrow(");
                 int score = dereference ? 30 : validation ? 20 : optional ? 15 : 1;
@@ -324,9 +387,74 @@ public class RepositoryEvidence {
                             : validation ? "Validation or explicit exception path" : "Optional or missing-record path", score);
                 }
             }
+            if (preferExplicitRejections) {
+                var explicit = explicitRejectionCandidate(method, candidate, excluded);
+                if (explicit.isPresent() && explicit.get().score() > best.score()) best = explicit.get();
+            }
             if (excluded.isEmpty() || best.score() > 1) results.add(best);
         }
         return results.stream().sorted(Comparator.comparingInt(SourceCandidate::score).reversed()).toList();
+    }
+
+    private Optional<SourceCandidate> explicitRejectionCandidate(MethodRef method, int candidate, Set<Integer> excluded) {
+        var parsed = parser().parseMethodDeclaration(method.code()).getResult();
+        if (parsed.isEmpty() || parsed.get().getBody().isEmpty()) return Optional.empty();
+        List<SourceCandidate> choices = new ArrayList<>();
+        for (var statement : parsed.get().getBody().get().getStatements()) {
+            if (!statement.isIfStmt()) continue;
+            var branch = statement.asIfStmt();
+            var body = branch.getThenStmt();
+            if (body.isBlockStmt() && body.asBlockStmt().getStatements().size() == 1) body = body.asBlockStmt().getStatement(0);
+            if (!body.isThrowStmt() || !body.asThrowStmt().getExpression().isObjectCreationExpr()) continue;
+            var thrown = body.asThrowStmt().getExpression().asObjectCreationExpr();
+            int line = method.startLine() + body.getBegin().orElseThrow().line - 1;
+            if (excluded.contains(line) || !thrown.getType().getNameAsString().endsWith("Exception")
+                    || thrown.getArguments().size() != 1 || !thrown.getArgument(0).isStringLiteralExpr()) continue;
+            choices.add(new SourceCandidate(candidate, method.file(), line, body.toString(),
+                    "Explicit exception under indexed condition `" + branch.getCondition() + "`; runtime branch is unknown", 35));
+        }
+        if (choices.isEmpty()) return Optional.empty();
+        var first = choices.getFirst();
+        if (choices.size() == 1) return Optional.of(first);
+        return Optional.of(new SourceCandidate(candidate, first.file(), first.line(), first.statement(),
+                first.reason() + ". Other explicit rejection lines in this method: "
+                        + choices.stream().skip(1).map(choice -> Integer.toString(choice.line())).collect(java.util.stream.Collectors.joining(", ")),
+                first.score()));
+    }
+
+    Set<Integer> knownNonNullStringAccess(RepositoryIndex index, MethodRef method, Map<String, JsonNode> values) {
+        var declaration = parser().parseMethodDeclaration(method.code()).getResult();
+        if (declaration.isEmpty()) return Set.of();
+        Set<Integer> lines = new HashSet<>();
+        for (var statement : declaration.get().findAll(com.github.javaparser.ast.stmt.Statement.class)) {
+            // Restrict to a simple return or local initializer whose entire expression is a null-safe String operation.
+            Optional<com.github.javaparser.ast.expr.Expression> expression = Optional.empty();
+            if (statement.isReturnStmt()) expression = statement.asReturnStmt().getExpression();
+            else if (statement.isExpressionStmt() && statement.asExpressionStmt().getExpression().isVariableDeclarationExpr()) {
+                var vars = statement.asExpressionStmt().getExpression().asVariableDeclarationExpr().getVariables();
+                if (vars.size() == 1) expression = vars.get(0).getInitializer();
+            }
+            if (expression.isEmpty() || !expression.get().isMethodCallExpr()) continue;
+            var call = expression.get().asMethodCallExpr();
+            if (!Set.of("strip", "trim", "length", "isEmpty", "isBlank").contains(call.getNameAsString())
+                    || !call.getArguments().isEmpty() || call.getScope().isEmpty()
+                    || !call.getScope().get().isMethodCallExpr()) continue;
+            var accessor = call.getScope().get().asMethodCallExpr();
+            if (!accessor.getArguments().isEmpty() || accessor.getScope().isEmpty() || !accessor.getScope().get().isNameExpr()) continue;
+            String name = accessor.getScope().get().asNameExpr().getNameAsString();
+            String field = accessor.getNameAsString();
+            var value = values.get(name);
+            if (value == null || !value.isObject() || !stable(declaration.get(), name)
+                    || !value.path(field).isTextual() || value.path(field).asText().contains("[REDACTED]")) continue;
+            if (declaration.get().getParameterByName(name).flatMap(p -> simpleRecord(index, p.getTypeAsString()))
+                    .filter(record -> record.getParameters().stream().anyMatch(p -> p.getNameAsString().equals(field)
+                            && p.getTypeAsString().equals("String"))).isEmpty()) continue;
+            if (statement.getBegin().orElseThrow().line == statement.getEnd().orElseThrow().line
+                    && statement.findAncestor(MethodDeclaration.class).orElse(null) == declaration.get()) {
+                lines.add(method.startLine() + statement.getBegin().orElseThrow().line - 1);
+            }
+        }
+        return lines;
     }
 
     public List<MethodRef> matchingErrorText(RepositoryIndex index, List<String> messages) {

@@ -16,6 +16,7 @@ final class InvestigationRuntimeEvidence {
                     + "SQLNonTransientConnectionException|SQLTransientConnectionException)):");
     private static final Pattern SQL_STATE = Pattern.compile("(?i)\\bSQL\\s*State:\\s*([A-Z0-9]{5})\\b");
     private static final Pattern CONNECTION_REFUSED = Pattern.compile("(?i)\\bconnection[^\\r\\n]{0,180}\\brefused\\b");
+    private static final Pattern STATUS_REASON = Pattern.compile("^(\\d{3}) [A-Z_]+ \"([^\\r\\n]+)\"$");
 
     private InvestigationRuntimeEvidence() {}
 
@@ -50,10 +51,18 @@ final class InvestigationRuntimeEvidence {
         }
         if (httpStatus != null && httpStatus >= 400 && httpStatus < 500 && resolved.size() == 1) {
             var rejection = resolved.getFirst();
-            return Optional.of(new Observation(Kind.HANDLED_REJECTION, rejection.exceptionType(), rejection.exceptionMessage(),
-                    "The application handled an exception and returned a client-error response. "
+            String message = rejection.exceptionMessage();
+            var statusReason = STATUS_REASON.matcher(message);
+            if ("org.springframework.web.server.ResponseStatusException".equals(rejection.exceptionType())
+                    && statusReason.matches()) {
+                if (Integer.parseInt(statusReason.group(1)) != httpStatus) return Optional.empty();
+                message = statusReason.group(2);
+            }
+            String detail = message.isBlank() ? "" : " The recorded rejection reason was: " + message + ".";
+            return Optional.of(new Observation(Kind.HANDLED_REJECTION, rejection.exceptionType(), message,
+                    "The application handled an exception and returned a client-error response." + detail + " "
                             + "The evidence does not establish whether that rejection matches the business contract.",
-                    rejection.exceptionType() + " was resolved by the web framework. HTTP " + httpStatus + ".",
+                    rejection.exceptionType() + " was resolved by the web framework. HTTP " + httpStatus + "." + detail,
                     "MEDIUM", "Provide the expected business behavior and a matching application stack frame or runtime values."));
         }
         return Optional.empty();

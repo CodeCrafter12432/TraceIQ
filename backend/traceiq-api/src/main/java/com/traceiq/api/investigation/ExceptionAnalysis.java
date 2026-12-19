@@ -16,6 +16,8 @@ import com.github.javaparser.ast.stmt.BlockStmt;
 import com.github.javaparser.ast.stmt.CatchClause;
 import com.github.javaparser.ast.stmt.ForEachStmt;
 import com.github.javaparser.ast.stmt.ForStmt;
+import com.github.javaparser.ast.stmt.IfStmt;
+import com.github.javaparser.ast.stmt.ThrowStmt;
 import com.traceiq.api.investigation.model.ParsedLog;
 
 import java.util.List;
@@ -109,6 +111,14 @@ final class ExceptionAnalysis {
     static Optional<Diagnosis> diagnose(ParsedLog log, String statement, List<Arithmetic> operations, int line) {
         String type = log.exceptionType().substring(log.exceptionType().lastIndexOf('.') + 1);
         String details = log.exceptionMessage().toLowerCase(java.util.Locale.ROOT);
+        if (type.equals("NullPointerException")) {
+            var receiver = nullAccessor(statement, log.exceptionMessage());
+            if (receiver.isPresent()) {
+                return Optional.of(new Diagnosis(receiver.get() + " returned null before the chained method call.",
+                        "If the value is optional, handle absence before dereferencing it. If it is required, validate it at the input boundary and reject missing values with the appropriate error. Test both missing and present values.",
+                        "MEDIUM"));
+            }
+        }
         if (type.equals("ArithmeticException") && details.contains("/ by zero")) {
             var matches = operations.stream().filter(operation -> operation.line() == line).toList();
             if (matches.size() == 1) {
@@ -129,6 +139,51 @@ final class ExceptionAnalysis {
             return Optional.of(new Diagnosis(rule.explanation(), rule.guidance(), "MEDIUM"));
         }
         return Optional.empty();
+    }
+
+    private static Optional<String> nullAccessor(String statement, String message) {
+        if (!message.contains("the return value of") || !message.contains("is null")) return Optional.empty();
+        var parsed = new JavaParser().parseStatement(statement).getResult();
+        if (parsed.isEmpty()) return Optional.empty();
+        var body = parsed.get();
+        Optional<Expression> expression = Optional.empty();
+        if (body.isReturnStmt()) expression = body.asReturnStmt().getExpression();
+        else if (body.isExpressionStmt() && body.asExpressionStmt().getExpression().isVariableDeclarationExpr()) {
+            var variables = body.asExpressionStmt().getExpression().asVariableDeclarationExpr().getVariables();
+            if (variables.size() == 1) expression = variables.get(0).getInitializer();
+        }
+        return expression.filter(Expression::isMethodCallExpr).map(Expression::asMethodCallExpr)
+                .filter(call -> message.contains("." + call.getNameAsString() + "("))
+                .flatMap(call -> call.getScope().filter(Expression::isMethodCallExpr).map(Expression::asMethodCallExpr))
+                .filter(receiver -> receiver.getArguments().isEmpty()
+                        && message.contains("." + receiver.getNameAsString() + "()\""))
+                .map(Object::toString);
+    }
+
+    static Optional<Diagnosis> explicitRejection(ParsedLog log, RepositoryEvidence.MethodRef source, int line) {
+        var parser = new JavaParser(new ParserConfiguration().setLanguageLevel(ParserConfiguration.LanguageLevel.JAVA_21));
+        var method = parser.parseMethodDeclaration(source.code()).getResult();
+        if (method.isEmpty() || log.exceptionMessage().isBlank()) return Optional.empty();
+        String type = log.exceptionType().substring(log.exceptionType().lastIndexOf('.') + 1);
+        var throwsAtLine = method.get().findAll(ThrowStmt.class).stream()
+                .filter(statement -> statement.findAncestor(MethodDeclaration.class).orElse(null) == method.get())
+                .filter(statement -> statement.getBegin().orElseThrow().line + source.startLine() - 1 == line)
+                .toList();
+        if (throwsAtLine.size() != 1 || !throwsAtLine.getFirst().getExpression().isObjectCreationExpr()) return Optional.empty();
+        var statement = throwsAtLine.getFirst();
+        var thrown = statement.getExpression().asObjectCreationExpr();
+        if (!thrown.getType().getNameAsString().equals(type) || thrown.getArguments().size() != 1
+                || !thrown.getArgument(0).isStringLiteralExpr()) return Optional.empty();
+        String message = thrown.getArgument(0).asStringLiteralExpr().asString();
+        String runtimeMessage = log.exceptionMessage().replaceFirst("\\] with root cause\\s*$", "");
+        if (message.isBlank() || !runtimeMessage.equals(message)) return Optional.empty();
+        var branch = statement.findAncestor(IfStmt.class);
+        String condition = branch.filter(guard -> guard.getThenStmt() == statement
+                || guard.getThenStmt().isBlockStmt() && guard.getThenStmt().asBlockStmt().getStatements().contains(statement))
+                .map(guard -> " The indexed rejection condition is `" + guard.getCondition() + "`.").orElse("");
+        return Optional.of(new Diagnosis("The application explicitly rejected the operation: " + message + "." + condition,
+                "Check the values used by this rejection condition against the expected contract. If the rejection is an expected client or business error, map it to the contract's appropriate HTTP response; if the condition is incorrect, correct the comparison. Test both accepted and rejected inputs.",
+                "MEDIUM"));
     }
 
     static String arithmeticGuidance() {

@@ -23,6 +23,16 @@ import static org.mockito.Mockito.when;
 
 class InvestigationRuntimeEvidenceTest {
     @Test
+    void preservesResolvedHttpReasonOnlyWhenStatusAgrees() {
+        String logs = "WARN resolver : Resolved [org.springframework.web.server.ResponseStatusException: 409 CONFLICT \"Capacity exhausted\"]";
+        assertThat(InvestigationRuntimeEvidence.interpret(logs, 409)).hasValueSatisfying(result -> {
+            assertThat(result.cause()).contains("Capacity exhausted", "does not establish whether");
+            assertThat(result.support()).contains("Capacity exhausted");
+            assertThat(result.message()).isEqualTo("Capacity exhausted");
+        });
+        assertThat(InvestigationRuntimeEvidence.interpret(logs, 400)).isEmpty();
+    }
+    @Test
     void aResolvedClientErrorDoesNotEstablishABusinessDefectOrExpectedBehavior() {
         String logs = """
                 DEBUG resolver : Using @ExceptionHandler example.Errors#handle(RuleException)

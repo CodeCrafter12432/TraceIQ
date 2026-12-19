@@ -153,14 +153,18 @@ public class InvestigationProcessor {
         String assessment = consistentRejection ? "CONSISTENT_WITH_EXPECTED_VALIDATION_REJECTION"
                 : boundary.isPresent() ? "SOURCE_CONTRACT_MISMATCH" : null;
         var math = new HashMap<Integer, List<ExceptionAnalysis.Arithmetic>>();
+        var nonNullLines = new HashMap<Integer, Set<Integer>>();
         for (int i = 0; i < candidates.size(); i++) {
             var method = candidates.get(i);
             var node = inputsByMethod.get(key(method));
             var values = new HashMap<String, JsonNode>();
             if (node != null) node.fields().forEachRemaining(field -> values.put(field.getKey(), field.getValue()));
             math.put(i + 1, ExceptionAnalysis.arithmetic(method, values));
+            nonNullLines.put(i + 1, repositoryEvidence.knownNonNullStringAccess(index, method, values));
         }
-        var ranked = repositoryEvidence.rank(candidates, locations, assessment == null ? conditions : List.of()).stream()
+        boolean preferExplicitRejections = routeOnly && nonNullLines.values().stream().anyMatch(lines -> !lines.isEmpty());
+        var ranked = repositoryEvidence.rank(candidates, locations, assessment == null ? conditions : List.of(), nonNullLines,
+                preferExplicitRejections).stream()
                 .map(candidate -> {
                     var zeros = math.get(candidate.candidate()).stream().filter(ExceptionAnalysis.Arithmetic::knownZero).toList();
                     // A false guard can exclude an operation in its body. Without a branch-level proof,
@@ -185,6 +189,9 @@ public class InvestigationProcessor {
                     ? "No endpoint, recognized stack frame, or matching business error located a source method."
                     : "No indexed Spring route or stack frame matched. Check the HTTP verb and application context path."
                 : "Source methods matched, but their indexed bodies yielded no traversable calls.";
+        if (locations.isEmpty() && nonNullLines.values().stream().anyMatch(lines -> !lines.isEmpty())) {
+            note += " Null-dereference scores were reduced for direct String operations whose request fields contain non-null text.";
+        }
         var edges = rawEdges.stream().map(edge -> new RepositoryEvidence.CallEdge(safe(edge.caller()), edge.call(),
                 edge.candidates().stream().map(this::safe).toList())).toList();
         var safeLocations = locations.stream().map(location -> new SourceMatch(location.className(),
@@ -224,14 +231,28 @@ public class InvestigationProcessor {
             var observation = runtimeObservation.get();
             finding = new Finding(0, observation.cause(), observation.support(), observation.confidence(),
                     "The runtime logs support this observation without identifying an application source statement.",
-                    "", "", "", observation.missing(), "");
+                    "", "", "", observation.missing(),
+                    observation.kind() == InvestigationRuntimeEvidence.Kind.HANDLED_REJECTION
+                            ? "Check the rejected request against the business contract and current state. If the rejection is expected, use an allowed request or state transition; no code change is established by this evidence." : "");
         } else if (input.httpStatus() != null && input.httpStatus() >= 400 && input.httpStatus() != 500
                 && log.stackFrames().isEmpty()
                 && (input.logs() == null || input.logs().isBlank())) {
             var guidance = HttpFailureEvidence.interpret(input.httpStatus());
             String shape = input.httpStatus() == 400
                     ? repositoryEvidence.requestShape(index, endpoints, payload(input.requestPayload())) : "";
-            finding = new Finding(0, guidance.cause(), "HTTP " + input.httpStatus()
+            var rejection = repositoryEvidence.literalRequestRejection(index, candidates, bindings, input.httpStatus());
+            if (rejection.isPresent()) {
+                var guard = rejection.get();
+                var method = candidates.get(guard.candidate() - 1);
+                finding = new Finding(guard.candidate(), "A source-supported explanation is the request field `" + guard.field()
+                        + "` failing the indexed check: " + guard.message() + ".",
+                        "HTTP " + input.httpStatus() + ". " + method.file() + ":" + guard.line() + " rejects when `"
+                        + guard.condition() + "` is true. The supplied record would fail this check if reached. " + shape,
+                        "MEDIUM", "The submitted request, indexed guard and reported HTTP status agree; execution of the guard is not confirmed.",
+                        "", "", "", "Provide the matching server error or validation details to confirm this rejection and verify the deployed build.",
+                        "If this is the intended contract, supply `" + guard.field() + "` with the permitted value `" + guard.expected()
+                                + "` and retry with the remaining fields required by the endpoint.");
+            } else finding = new Finding(0, guidance.cause(), "HTTP " + input.httpStatus()
                     + (shape.isEmpty() ? "" : ". " + shape),
                     "LOW", "The HTTP status identifies the reported failure category; the exact runtime cause is not established.",
                     "", "", "", guidance.missing(), guidance.check());
@@ -293,7 +314,9 @@ public class InvestigationProcessor {
         for (int i = 0; i < candidates.size(); i++) {
             var method = candidates.get(i);
             if (!method.file().equals(frame.filePath()) || method.startLine() != frame.methodStartLine()) continue;
-            var diagnosis = ExceptionAnalysis.diagnose(log, frame.failingLine(), math.get(i + 1), frame.lineNumber());
+            var operations = math.get(i + 1);
+            var diagnosis = ExceptionAnalysis.explicitRejection(log, method, frame.lineNumber())
+                    .or(() -> ExceptionAnalysis.diagnose(log, frame.failingLine(), operations, frame.lineNumber()));
             String cause = diagnosis.map(ExceptionAnalysis.Diagnosis::cause).orElse(
                     "The reported exception maps to this statement. The available evidence does not establish a more specific cause.");
             String evidence = log.exceptionType() + (log.exceptionMessage().isBlank() ? "" : ": " + clip(log.exceptionMessage(), 600))

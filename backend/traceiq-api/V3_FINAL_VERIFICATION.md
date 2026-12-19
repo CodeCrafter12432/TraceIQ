@@ -1,5 +1,23 @@
 # TraceIQ V3 final verification
 
+## December 19, 2026 FoodDeliveryDemo follow-up
+
+The final isolated regression suite passed 97 tests with zero failures, errors or skips. Actual HTTP and JVM evidence from a separate FoodDeliveryDemo instance verified the generalized guard and rejection handling:
+
+| Report | Scenario and evidence | Result |
+| --- | --- | --- |
+| #175 | Incorrect delivery request, HTTP 400, API only | Identified the missing courier field, rejection at line 71 and permitted value; runtime branch remains unconfirmed. |
+| #176 | Wrong customer, HTTP 500, API only | Ranked line 84 first and identified line 87 as an alternative branch. |
+| #177 | Wrong customer, HTTP 500 and JVM trace | Matched line 84 and explained the recipient-address mismatch. |
+| #178 | Wrong address, HTTP 500, API only | Ranked line 84 first while listing line 87; exact branch remained unknown. |
+| #187 | Wrong address, HTTP 500 and JVM trace | Matched line 87 and explained the address comparison. |
+| #188 | Missing note, HTTP 500 and JVM trace | Matched line 75 and identified the null accessor. |
+| #189 | Insufficient portions, HTTP 409 and framework log | Reported the explicit rejection reason, without claiming a source defect. |
+| #190 | Successful delivery, HTTP 200 | Reported no established failure. |
+| #191 | Duplicate delivery, HTTP 409 and framework log | Reported that the order was already delivered and withheld a defect claim. |
+
+All reports retained `NOT_VALIDATED`. No FoodDeliveryDemo code was patched. HTTP-only ranking remains a hypothesis, and handled rejections need an expected business contract to establish whether a software defect exists.
+
 ## December 19, 2026 V3 maintenance verification
 
 - Final isolated Maven verification passed 92 tests with zero failures, errors or skips, including the original V1 and V2 tests. The dashboard JavaScript passed syntax checking.

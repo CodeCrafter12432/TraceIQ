@@ -3,272 +3,389 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>TraceIQ Repository Investigations</title>
+<title>TraceIQ V3</title>
 <style>
-:root{font:16px system-ui;color:#102b34;background:#eef4f4}
-body{margin:0}header{background:#122c35;color:white;padding:18px 6vw}
-main{max-width:1150px;margin:auto;padding:25px}
-h1{font-size:2.3rem;margin:10px 0 18px}h2{font-size:1.3rem}
-section,article{background:white;border:1px solid #cedddd;border-radius:12px;padding:18px;margin:12px 0}
-form{display:grid;gap:12px} .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(225px,1fr));gap:12px}
-label{display:grid;gap:5px}input,textarea,button{font:inherit;padding:9px;border-radius:6px;border:1px solid #91a6aa}
-textarea{resize:vertical}button{color:white;background:#14675f;cursor:pointer;justify-self:start}button:disabled{opacity:.55}
-pre{padding:12px;overflow:auto;background:#edf3f3}mark{display:block;background:#ffe4aa}
-small{color:#36535d}article{overflow-wrap:anywhere}[hidden]{display:none!important}
+:root{color-scheme:dark;font:16px system-ui;background:#0c1220;color:#e7edf8;--panel:#141e30;--line:#31415c;--muted:#aabbd4;--blue:#3478dd}
+*{box-sizing:border-box}body{margin:0}a{color:#9cc8ff}button,input,select,textarea{font:inherit}
+button{cursor:pointer}button:disabled{cursor:default;opacity:.55}button,a,input,select,textarea,summary{outline-offset:4px}
+header{display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:1rem clamp(1rem,4vw,3rem);border-bottom:1px solid var(--line);background:#101929}
+header a{text-decoration:none}header strong{font-size:1.2rem;color:white}nav{display:flex;gap:.35rem;align-items:center;flex-wrap:wrap}
+nav a,nav button,.secondary{padding:.55rem .75rem;border-radius:.5rem;background:transparent;color:#dce8fa;border:1px solid transparent}
+nav [aria-current=page],.secondary{background:#202e45;border-color:var(--line)}
+main{max-width:1080px;margin:auto;padding:clamp(1rem,4vw,3rem)}h1{margin:0 0 .55rem;font-size:clamp(1.8rem,5vw,2.65rem)}h2{font-size:1.25rem;margin-top:0}h3{font-size:1rem}
+p{line-height:1.5}.muted,small{color:var(--muted)}.card{background:var(--panel);border:1px solid var(--line);border-radius:1rem;padding:clamp(1rem,3vw,1.6rem);margin:1rem 0;overflow-wrap:anywhere}
+.auth{max-width:460px;margin:clamp(1rem,8vh,5rem) auto}.grid{display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr))}
+form,.fields{display:grid;gap:1rem}label{display:grid;gap:.4rem;font-weight:550}.check{display:flex;align-items:center;gap:.65rem}
+input:not([type=checkbox]),select,textarea{background:#0e1727;color:inherit;border:1px solid var(--line);border-radius:.55rem;padding:.65rem .75rem;min-width:0;width:100%}
+textarea{resize:vertical}input::placeholder,textarea::placeholder{color:#91a3bd}
+button.primary{background:var(--blue);color:white;border:1px solid #6ba3f7;border-radius:.55rem;padding:.65rem 1rem;font-weight:650;justify-self:start}
+.actions,.row{display:flex;align-items:center;flex-wrap:wrap;gap:.65rem}.row{justify-content:space-between}
+.notice{color:#ffb7ad}.notice:empty{display:none}.ok{color:#9de7bd}.tag{display:inline-block;border:1px solid var(--line);border-radius:2rem;padding:.25rem .65rem;font-size:.85rem}
+details{border-top:1px solid var(--line);padding:.8rem 0}summary{cursor:pointer;color:#b1d3ff}
+pre{padding:1rem;background:#0a1120;border:1px solid var(--line);border-radius:.55rem;overflow:auto;max-height:27rem;color:#c9dfff}mark{background:#263e65;color:#eef5ff;display:inline-block;min-width:100%}
+[hidden]{display:none!important}@media(max-width:600px){header{align-items:flex-start;flex-direction:column}main{padding:1rem}nav a,nav button{padding:.35rem}.row{align-items:flex-start}}
 </style>
 </head>
 <body>
-<header><strong>TraceIQ</strong></header>
+<header><a href="#workspace"><strong>TraceIQ</strong></a><nav id="nav" aria-label="Application" hidden>
+<a href="#workspace">Workspace</a><a href="#projects">Projects</a><a href="#history">History</a><a href="#profile">Profile</a><button type="button" id="logout">Log out</button>
+</nav></header>
 <main>
-<h1>Repository investigations</h1>
-<section id="access">
-<form id="login"><div class="grid"><label>Email<input name="email" type="email" autocomplete="username" required></label>
-<label>Password<input name="password" type="password" autocomplete="current-password" required></label></div>
-<button>Sign in</button></form>
+<p id="notice" class="notice" role="status"></p>
+<section id="login" class="auth card" hidden aria-labelledby="login-heading">
+<h1 id="login-heading">Sign in</h1><p class="muted">Open your investigation workspace.</p>
+<form id="login-form"><label>Email<input name="email" type="email" autocomplete="username" required></label>
+<label>Password<input id="login-password" name="password" type="password" autocomplete="current-password" required></label>
+<label class="check"><input type="checkbox" data-password="login-password"> Show password</label>
+<button class="primary">Sign in</button></form><p>New to TraceIQ? <a href="#signup">Create an account</a></p>
 </section>
-<p id="status" role="status"></p>
-<section id="workspace" hidden>
-<h2>Repository access</h2>
-<form id="connect">
-<div class="grid"><label>Project name<input name="name" required maxlength="100"></label>
-<label>Local directory<input name="path" required maxlength="500" placeholder="Enter an absolute local path"></label></div>
-<label><span><input name="approved" type="checkbox" required> Allow read-only access to this local directory</span></label>
-<button>Connect and index project</button>
-</form>
-<label>Connected project<select id="project-select"><option value="">Configured project</option></select></label>
-<button id="index">Re-index selected project</button> <button id="disconnect" disabled>Disconnect selected project</button>
-<p id="project" role="status"></p>
-<form id="investigate"><div class="grid">
-<label>Investigation mode<select name="mode" id="mode"><option value="API">API failure</option><option value="LOGS">Logs or stack trace</option></select></label>
+<section id="signup" class="auth card" hidden aria-labelledby="signup-heading">
+<h1 id="signup-heading">Create an account</h1>
+<form id="signup-form"><label>Full name<input name="name" autocomplete="name" minlength="3" maxlength="50" required></label>
+<label>Email<input name="email" type="email" autocomplete="username" required></label>
+<label>Password <small>8–100 characters</small><input id="signup-password" name="password" type="password" autocomplete="new-password" minlength="8" maxlength="100" required></label>
+<label>Confirm password<input id="confirm-password" name="confirm" type="password" autocomplete="new-password" required></label>
+<label class="check"><input type="checkbox" data-password="signup-password confirm-password"> Show passwords</label>
+<button class="primary">Create account</button></form><p>Already registered? <a href="#login">Sign in</a></p>
+</section>
+<section id="workspace" hidden aria-labelledby="workspace-heading">
+<div class="row"><div><h1 id="workspace-heading">Investigation workspace</h1><p class="muted">Submit an API failure, application logs, or a JVM stack trace.</p></div><button id="new" class="secondary" type="button" hidden>New investigation</button></div>
+<form id="investigate" class="card">
+<div class="grid"><label>Project<select id="project-select"></select><small>Manage approved repositories in Projects.</small></label>
+<label>Evidence type<select name="mode" id="mode"><option value="API">API failure</option><option value="LOGS">Logs or stack trace</option></select></label></div>
+<div id="api-fields" class="fields"><div class="grid">
 <label>HTTP method<select name="method" id="method"><option value="">Choose a method</option><option>GET</option><option>POST</option><option>PUT</option><option>PATCH</option><option>DELETE</option><option>HEAD</option><option>OPTIONS</option></select></label>
-<label>Endpoint or URL<input name="endpoint" id="route" maxlength="500"></label>
-<label>HTTP status<input name="httpStatus" type="number" min="100" max="599"></label>
-<label>Deployed version (optional)<input name="deployedVersion" maxlength="100"></label>
-</div><label>Logs or stack trace<textarea id="logs" name="logs" rows="5" maxlength="18000"></textarea></label>
-<label>Read a .log or .txt file<input id="log-file" type="file" accept=".log,.txt"></label>
-<label>Error description and expected behavior (optional)<textarea name="description" rows="2" maxlength="1500"></textarea></label>
-<div class="grid"><label>API response<textarea name="response" rows="4" maxlength="5000"></textarea></label>
-<label>Request payload (optional)<textarea name="requestPayload" rows="4" maxlength="5000"></textarea></label></div>
-<button>Start investigation</button></form>
+<label>Endpoint or URL<input name="endpoint" id="route" maxlength="500" placeholder="/api/orders"></label>
+<label>HTTP status (optional)<input name="httpStatus" type="number" min="100" max="599" placeholder="500"></label>
+</div><div class="grid"><label>Request body (optional)<textarea name="requestPayload" rows="4" maxlength="5000"></textarea></label>
+<label>Response body (optional)<textarea name="response" rows="4" maxlength="5000"></textarea></label></div></div>
+<label for="logs" id="logs-label">Logs or JVM stack trace (optional)</label><textarea id="logs" name="logs" rows="5" maxlength="18000" placeholder="Paste the relevant error and stack frames"></textarea>
+<label>Attach a .log or .txt file (up to 18 KB)<input id="log-file" type="file" accept=".log,.txt"></label>
+<details><summary>Additional context</summary><div class="grid">
+<label>Error description (optional)<textarea name="description" rows="2" maxlength="1500"></textarea></label>
+<label>Deployed version (optional)<input name="deployedVersion" maxlength="100" pattern="[A-Za-z0-9_.\-]+"></label></div></details>
+<button class="primary">Analyze error</button>
+</form>
+<p id="progress" role="status"></p><div id="current"></div>
 </section>
-<section id="history" hidden><h2>Investigation history</h2><div id="results"></div>
-<nav aria-label="History pages"><button id="previous">Previous page</button> <button id="next">Next page</button></nav></section>
+<section id="projects" hidden aria-labelledby="projects-heading"><h1 id="projects-heading">Projects</h1>
+<p class="muted">All signed-in accounts can investigate approved projects. Only the configured operator can manage the catalog.</p>
+<div id="project-list" aria-live="polite"></div>
+<form id="connect" class="card"><h2>Connect a repository</h2><div class="grid">
+<label>Project name<input name="name" required maxlength="100"></label>
+<label>Local directory<input name="path" required maxlength="500" placeholder="Enter an absolute directory path"></label></div>
+<label class="check"><input name="approved" type="checkbox" required> Allow read-only access to this directory</label><button class="primary">Connect and index</button></form>
+</section>
+<section id="history" hidden aria-labelledby="history-heading"><h1 id="history-heading">Investigation history</h1>
+<p class="muted">Search and filters apply to the current page. The V3 history API does not provide dates or project names for saved reports.</p>
+<div class="grid"><label>Search by ID or endpoint<input id="search" type="search"></label>
+<label>Status<select id="filter"><option value="">All statuses</option><option>PENDING</option><option>PROCESSING</option><option>COMPLETED</option><option>FAILED</option></select></label></div>
+<div id="history-list" aria-live="polite"></div><div class="actions"><button class="secondary" id="previous">Previous</button><span id="page"></span><button class="secondary" id="next">Next</button></div>
+<div id="history-detail"></div></section>
+<section id="profile" hidden aria-labelledby="profile-heading"><h1 id="profile-heading">Profile</h1><div class="card"><h2>Signed-in account</h2><p id="account"></p></div></section>
 </main>
 <script>
+'use strict';
 const el = id => document.getElementById(id);
-const endpoint = '/api/v3/investigations';
-let token, timer, page = 0, generation = 0;
-function append(parent, tag, text) {
+const api = '/api/v3/investigations';
+const views = ['login','signup','workspace','projects','history','profile'];
+const pending = item => ['PENDING','PROCESSING'].includes(item.status);
+let token = '', email = '', currentId = null, watch = 0, timer, epoch = 0, projectId = '', projects = [], page = 0, history = [];
+function element(parent, tag, text, kind) {
   const node = document.createElement(tag);
-  node.textContent = text;
+  if (text != null) node.textContent = text;
+  if (kind) node.className = kind;
   parent.append(node);
   return node;
 }
-async function request(path, options = {}) {
-  const headers = {'Content-Type': 'application/json'};
-  if (token) headers.Authorization = 'Bearer ' + token;
-  const response = await fetch(path, {...options, headers, cache:'no-store'});
-  if (!response.ok) {
-    const problem = await response.json().catch(() => ({}));
-    throw Error(problem.message || 'HTTP ' + response.status);
-  }
-  if (response.status === 204) return;
-  return response.json();
+function notify(text = '', success = false) {
+  el('notice').textContent = text;
+  el('notice').classList.toggle('ok', success);
 }
-function showSource(parent, path, code, start, focus) {
-  append(parent, 'h4', focus >= start ? path + ':' + focus : path);
-  const lines = append(parent, 'pre', '');
-  code.split('\n').forEach((line, offset) => {
-    const number = start + offset;
-    append(lines, number === focus ? 'mark' : 'span', number + '  ' + line);
-    lines.append('\n');
+function clearCurrent() {
+  clearTimeout(timer); watch++; currentId = null;
+  el('current').replaceChildren(); el('progress').textContent = '';
+  el('investigate').hidden = false; el('new').hidden = true;
+}
+function endSession(message) {
+  epoch++; token = email = projectId = ''; projects = []; page = 0; history = [];
+  clearCurrent();
+  for (const id of ['project-list','history-list','history-detail','project-select','account']) el(id).replaceChildren();
+  for (const id of ['investigate','connect','login-form','signup-form']) el(id).reset();
+  el('search').value = el('filter').value = ''; mode(); resetPasswordToggles();
+  location.hash = 'login'; renderRoute(); notify(message);
+}
+async function request(path, method = 'GET', data, auth = true) {
+  const existing = token, requestEpoch = epoch;
+  const headers = {};
+  if (auth && existing) headers.Authorization = 'Bearer ' + existing;
+  if (data !== undefined) headers['Content-Type'] = 'application/json';
+  const response = await fetch(path,{method, headers, cache:'no-store',
+    body:data === undefined ? undefined : JSON.stringify(data)});
+  if (requestEpoch !== epoch) throw new Error('Session changed.');
+  if (auth && existing && response.status === 401) {
+    endSession('Your session expired. Sign in again.'); throw new Error('Your session expired. Sign in again.');
+  }
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({}));
+    const fallback = response.status === 403 ? 'This account does not have permission for that action.'
+      : response.status === 401 ? 'Check your email and password.'
+      : 'Request failed (HTTP ' + response.status + ').';
+    throw new Error(error.message || fallback);
+  }
+  return response.status === 204 ? null : response.json();
+}
+function renderRoute() {
+  let view = location.hash.slice(1);
+  if (!views.includes(view)) view = token ? 'workspace' : 'login';
+  if (!token && !['login','signup'].includes(view)) view = 'login';
+  if (token && ['login','signup'].includes(view)) view = 'workspace';
+  if (location.hash !== '#' + view) window.history.replaceState(null,'','#' + view);
+  for (const name of views) el(name).hidden = name !== view;
+  el('nav').hidden = !token;
+  for (const link of el('nav').querySelectorAll('a')) {
+    if (link.hash === '#' + view) link.setAttribute('aria-current','page');
+    else link.removeAttribute('aria-current');
+  }
+  if (view === 'history') loadHistory();
+  if (view === 'projects') loadProjects();
+}
+function resetPasswordToggles() {
+  document.querySelectorAll('[data-password]').forEach(toggle => {
+    toggle.checked = false;
+    toggle.dataset.password.split(' ').forEach(id => el(id).type = 'password');
   });
 }
-function show(item) {
-  const card = document.createElement('article');
-  append(card,'h3','#' + item.id + ' · ' + item.status + (item.endpoint ? ' · ' + item.endpoint : ''));
-  if (item.stage) append(card,'p',item.stage);
-  if (item.error) append(card,'p',item.error);
-  const report = item.report;
-  if (!report) return card;
-  append(card,'p',report.errorType + ' · ' + report.verification + ' · ' + report.validation);
-  if (report.assessment) append(card,'p',report.assessment.replaceAll('_',' '));
-  for (const condition of report.validationConditions || []) {
-    append(card,'p',condition.file + ':' + condition.line + ' · ' + condition.input + ' makes ' +
-      condition.condition + ' ' + condition.rejectionConditionTrue + ' (source-level check)');
-  }
-  for (const source of report.reportedLocations) {
-    append(card,'p',source.className + '#' + source.methodName + ' · ' + source.matchStatus);
-    showSource(card,source.filePath,source.methodSource,source.methodStartLine,source.lineNumber);
-  }
-  const calls = append(card,'details','');
-  append(calls,'summary','Candidate call paths');
-  append(calls,'p',report.searchNote || (report.callPath.length ? 'Candidate dependencies'
-      : 'This saved investigation contains no resolved call path. Check its submitted evidence.'));
-  for (const edge of report.callPath) {
-    append(calls,'p',edge.caller.className + '#' + edge.caller.signature + ' → ' + edge.call + ' → ' +
-      (edge.candidates.map(c => c.className + '#' + c.signature).join(', ') || 'Unresolved'));
-  }
-  for (const method of report.candidates) {
-    append(calls,'p',method.file + ':' + method.startLine + ' · ' + method.signature);
-  }
-  if (report.rankedLocations?.length) {
-    const locations = append(card,'details','');
-    append(locations,'summary','Ranked source candidates');
-    locations.open = true;
-    for (const candidate of report.rankedLocations) {
-      const method = report.candidates[candidate.candidate - 1];
-      append(locations,'p',method.className + '#' + method.signature + ' · ' + candidate.reason);
-      showSource(locations,candidate.file,method.code,method.startLine,candidate.line);
-    }
-  }
-  const finding = report.finding;
-  if (!finding) return card;
-  append(card,'h4','Root cause hypothesis');
-  append(card,'p',finding.cause);
-  append(card,'p',finding.confidence + ' confidence · ' + finding.justification);
-  for (const [label, value] of Object.entries({Evidence:finding.evidence, 'Other evidence':finding.alternatives,
-      'Missing evidence':finding.missingEvidence, Prevention:finding.prevention})) {
-    if (value) { append(card,'h4',label); append(card,'p',value); }
-  }
-  const original = report.candidates[finding.candidate - 1];
-  if (original && finding.replacement) {
-    const comparison = append(card,'div','');
-    comparison.className = 'grid';
-    showSource(append(comparison,'div',''),original.file,original.code,original.startLine);
-    const replacement = append(comparison,'div','');
-    append(replacement,'h4','Suggested Java · FIX_SUGGESTED · ' + report.validation);
-    append(replacement,'pre',finding.replacement);
-    append(replacement,'p',finding.fixExplanation);
-    const copy = append(replacement,'button','Copy suggestion');
-    copy.onclick = async () => {
-      try { await navigator.clipboard.writeText(finding.replacement); } catch (error) { el('status').textContent = error.message; }
-    };
-  }
-  return card;
-}
-async function refresh(current) {
-  try {
-    const data = await request(endpoint + '?page=' + page);
-    if (current !== generation) return;
-    const container = el('results');
-    const open = new Set([...container.querySelectorAll('article')].filter(a => a.querySelector('details')?.open)
-      .map(a => a.dataset.id));
-    container.replaceChildren(...data.content.map(item => {
-      const card = show(item);
-      card.dataset.id = item.id;
-      const details = card.querySelector('details');
-      if (details) details.open = open.has(card.dataset.id);
-      return card;
-    }));
-    if (!data.content.length) append(container,'p','No investigations on this page.');
-    el('previous').disabled = data.first;
-    el('next').disabled = data.last;
-    if (data.content.some(item => ['PENDING','PROCESSING'].includes(item.status))) {
-      timer = setTimeout(() => refresh(current), 4000);
-    }
-  } catch (error) { if (current === generation) el('status').textContent = error.message; }
-}
-function load() { clearTimeout(timer); refresh(++generation); }
-el('previous').onclick = () => { page--; load(); };
-el('next').onclick = () => { page++; load(); };
-el('login').onsubmit = async event => {
+window.addEventListener('hashchange', renderRoute);
+document.querySelectorAll('[data-password]').forEach(toggle => toggle.onchange = () =>
+  toggle.dataset.password.split(' ').forEach(id => el(id).type = toggle.checked ? 'text' : 'password'));
+async function busy(event, work, label) {
   event.preventDefault();
-  try {
-    token = (await request('/api/v1/users/login',{method:'POST',body:JSON.stringify(Object.fromEntries(new FormData(event.target)))})).token;
-    event.target.reset();
-    el('workspace').hidden = el('history').hidden = false;
-    el('status').textContent = 'Signed in.';
-    load();
-    await loadProjects();
-  } catch (error) { token = null; el('status').textContent = 'Sign-in failed · ' + error.message; }
-};
-el('index').onclick = async () => {
-  el('project').textContent = 'Indexing…';
-  try {
-    const id = el('project-select').value;
-    const p = id ? await request(endpoint + '/projects/' + id + '/index',{method:'POST'})
-        : await request(endpoint + '/project');
-    showProject(p);
-  } catch (error) { el('project').textContent = 'Indexing failed · ' + error.message; }
-};
-let connected = [];
-function showProject(p) {
-  el('project').textContent = p.name + ' · ' + (p.files ?? p.indexedFiles) + ' files · ' + p.classes +
-    ' classes · ' + p.methods + ' methods · ' + p.failedFiles + ' unreadable or invalid files';
+  const form = event.currentTarget, button = form.querySelector('button[type=submit],button.primary');
+  if (button.disabled) return;
+  const original = button.textContent, requestEpoch = epoch;
+  button.disabled = true; button.textContent = label; notify();
+  try { await work(form); }
+  catch (error) { if (requestEpoch === epoch) notify(error.message); }
+  finally { button.disabled = false; button.textContent = original; }
 }
-async function loadProjects(selected = el('project-select').value) {
-  connected = await request(endpoint + '/projects');
-  const select = el('project-select');
-  select.replaceChildren();
-  append(select,'option','Configured project').value = '';
-  for (const project of connected) append(select,'option',project.name).value = project.id;
-  select.value = connected.some(project => project.id === selected) ? selected : '';
-  select.onchange();
+el('login-form').onsubmit = event => busy(event, async form => {
+  const input = Object.fromEntries(new FormData(form));
+  input.email = input.email.trim();
+  const result = await request('/api/v1/users/login','POST',input,false);
+  if (!result.token) throw new Error('The server did not return a session.');
+  token = result.token; email = input.email; el('account').textContent = email;
+  form.reset(); resetPasswordToggles(); location.hash = 'workspace'; renderRoute();
+  await loadProjects();
+}, 'Signing in…');
+el('signup-form').onsubmit = event => busy(event, async form => {
+  const {name,email,password,confirm} = Object.fromEntries(new FormData(form));
+  if (name.trim().length < 3 || !password.trim()) throw new Error('Enter a full name and a nonblank password.');
+  if (password !== confirm) throw new Error('The passwords do not match.');
+  await request('/api/v1/users/register','POST',{name:name.trim(),email:email.trim(),password},false);
+  form.reset(); resetPasswordToggles(); el('login-form').elements.email.value = email.trim();
+  location.hash = 'login'; renderRoute(); notify('Account created. You can sign in now.',true);
+}, 'Creating account…');
+el('logout').onclick = () => endSession('You signed out.');
+function mode() {
+  const useApi = el('mode').value === 'API';
+  el('api-fields').hidden = !useApi;
+  for (const control of el('api-fields').querySelectorAll('input,textarea,select')) control.disabled = !useApi;
+  el('method').required = el('route').required = useApi;
+  el('logs').required = !useApi;
+  el('logs-label').textContent = 'Logs or JVM stack trace' + (useApi ? ' (optional)' : ' (required)');
 }
-el('project-select').onchange = () => {
-  const project = connected.find(item => item.id === el('project-select').value);
-  el('disconnect').disabled = !project;
-  if (project) showProject(project);
-  else el('project').textContent = 'Using the operator-configured project.';
-};
-el('connect').onsubmit = async event => {
-  event.preventDefault();
-  const data = new FormData(event.target);
-  const submit = event.target.querySelector('button');
-  submit.disabled = true;
-  el('project').textContent = 'Indexing local Java files…';
-  try {
-    const p = await request(endpoint + '/projects',{method:'POST',body:JSON.stringify({
-      name: data.get('name').trim(), path: data.get('path').trim(), approved: data.has('approved')
-    })});
-    await loadProjects(p.id);
-  } catch (error) { el('project').textContent = error.message; }
-  finally { submit.disabled = false; }
-};
-el('disconnect').onclick = async () => {
-  const id = el('project-select').value;
-  if (!id) return;
-  try { await request(endpoint + '/projects/' + id,{method:'DELETE'}); await loadProjects(''); }
-  catch (error) { el('project').textContent = error.message; }
-};
-el('mode').onchange = () => {
-  const apiMode = el('mode').value === 'API';
-  el('method').required = el('route').required = apiMode;
-  el('logs').required = !apiMode;
-};
-el('mode').onchange();
+el('mode').onchange = mode;
 el('log-file').onchange = async () => {
   const file = el('log-file').files[0];
   if (!file) return;
   if (!/\.(log|txt)$/i.test(file.name) || file.size > 18000) {
-    el('status').textContent = 'Choose a .log or .txt file up to 18 KB.';
-    el('log-file').value = '';
-    return;
+    el('log-file').value = ''; notify('Choose a .log or .txt file up to 18 KB.'); return;
   }
-  try { el('logs').value = await file.text(); el('status').textContent = 'Log file loaded into the form.'; }
-  catch (error) { el('status').textContent = error.message; }
+  try { el('logs').value = await file.text(); notify('Log file loaded.',true); }
+  catch { notify('Could not read the log file.'); }
 };
-el('investigate').onsubmit = async event => {
-  event.preventDefault();
-  const submit = event.target.querySelector('button');
-  submit.disabled = true;
+function refreshProjectOptions() {
+  const select = el('project-select'); select.replaceChildren();
+  element(select,'option','Operator-configured project').value = '';
+  for (const project of projects) element(select,'option',project.name).value = project.id;
+  if (!projects.some(project => project.id === projectId)) projectId = '';
+  select.value = projectId;
+}
+el('project-select').onchange = () => { projectId = el('project-select').value; };
+function action(parent, name, run) {
+  const button = element(parent,'button',name,'secondary'); button.type = 'button';
+  button.onclick = async () => {
+    if (button.disabled) return;
+    const requestEpoch = epoch;
+    button.disabled = true; notify();
+    try { await run(); }
+    catch (error) { if (requestEpoch === epoch) notify(error.message); }
+    finally { button.disabled = false; }
+  };
+  return button;
+}
+async function loadProjects() {
+  const requestEpoch = epoch;
   try {
-    const entries = Object.fromEntries([...new FormData(event.target)]
-      .map(([key,value]) => [key,value.trim()]).filter(([,value]) => value));
-    if (entries.mode === 'LOGS') {
-      for (const key of ['method', 'endpoint', 'httpStatus', 'requestPayload', 'response']) delete entries[key];
+    projects = await request(api + '/projects');
+    refreshProjectOptions();
+    const list = el('project-list'); list.replaceChildren();
+    if (!projects.length) element(list,'p','No repositories connected for this account. Local registrations require operator approval.','card muted');
+    for (const project of projects) {
+      const card = element(list,'article',null,'card');
+      element(card,'h2',project.name);
+      if (project.root) element(card,'p',project.root,'muted');
+      element(card,'p',project.files + ' files · ' + project.classes + ' classes · ' + project.methods + ' methods · ' + project.failedFiles + ' unreadable or invalid files');
+      const buttons = element(card,'div',null,'actions');
+      action(buttons,'Use in workspace',() => {
+        projectId = project.id; refreshProjectOptions(); location.hash = 'workspace';
+      });
+      if (project.manageable === false) continue;
+      action(buttons,'Reindex',async () => {
+        notify('Indexing ' + project.name + '…',true);
+        await request(api + '/projects/' + project.id + '/index','POST');
+        await loadProjects(); notify('Index updated.',true);
+      });
+      action(buttons,'Disconnect',async () => {
+        if (!confirm('Disconnect ' + project.name + '? Saved investigations will remain in History.')) return;
+        await request(api + '/projects/' + project.id,'DELETE'); await loadProjects();
+        notify('Repository disconnected.',true);
+      });
     }
-    const projectId = el('project-select').value;
-    if (projectId) entries.projectId = projectId;
-    if (entries.httpStatus) entries.httpStatus = Number(entries.httpStatus);
-    if (entries.method) entries.method = entries.method.toUpperCase();
-    const record = await request(endpoint,{method:'POST',body:JSON.stringify(entries)});
-    el('status').textContent = 'Queued investigation #' + record.id;
-    page = 0; load();
-  } catch (error) { el('status').textContent = 'Submission failed · ' + error.message; }
-  finally { submit.disabled = false; }
+  } catch (error) { if (requestEpoch === epoch) notify(error.message); }
+}
+el('connect').onsubmit = event => busy(event,async form => {
+  const data = new FormData(form);
+  const connected = await request(api + '/projects','POST',{name:data.get('name').trim(),
+    path:data.get('path').trim(),approved:data.has('approved')});
+  projectId = connected.id; form.reset(); await loadProjects(); notify('Repository connected and indexed.',true);
+},'Indexing…');
+function snippet(parent, path, code, first, focus) {
+  if (!code) return;
+  const details = element(parent,'details');
+  element(details,'summary',path + (focus ? ':' + focus : '') + ' · Source');
+  const pre = element(details,'pre');
+  code.split('\n').forEach((line,offset) => {
+    const number = Number(first || 1) + offset;
+    element(pre,number === focus ? 'mark' : 'span',number + '  ' + line);
+    pre.append('\n');
+  });
+}
+function report(parent, item) {
+  parent.replaceChildren();
+  const card = element(parent,'article',null,'card');
+  const top = element(card,'div',null,'row');
+  element(top,'h2','Investigation #' + item.id); element(top,'span',item.status,'tag');
+  if (item.endpoint) element(card,'p',item.endpoint,'muted');
+  if (item.stage) element(card,'p',item.stage,'muted');
+  if (item.error) element(card,'p',item.error,'notice');
+  const data = item.report;
+  if (!data) return;
+  const finding = data.finding;
+  for (const [label,value] of Object.entries({'Issue category':data.category,Complexity:data.complexity,Severity:data.severity,
+    'Exception type':data.errorType !== 'UNKNOWN' ? data.errorType : null,'Fix validation':data.validation})) {
+    if (value) element(card,'p',label + ' · ' + value);
+  }
+  if (finding?.cause) {
+    element(card,'h3',finding.candidate ? 'Diagnosis' : 'Finding'); element(card,'p',finding.cause);
+  } else if (data.verification === 'INSUFFICIENT_EVIDENCE') element(card,'p','The supplied evidence does not establish a root cause.');
+  if (finding?.confidence) element(card,'p',finding.confidence + ' confidence' + (finding.justification ? ' · ' + finding.justification : ''),'muted');
+  if (data.assessment) element(card,'p',data.assessment.replaceAll('_',' '));
+  for (const [label,value] of Object.entries({'Supporting evidence':finding?.evidence,'Other evidence':finding?.alternatives,
+    'Additional evidence required':finding?.missingEvidence,'Suggested correction or guidance':finding?.prevention,
+    'Why the correction may help':finding?.fixExplanation})) {
+    if (value) { element(card,'h3',label); element(card,'p',value); }
+  }
+  if (finding?.replacement) {
+    element(card,'h3','Suggested replacement'); element(card,'pre',finding.replacement);
+  }
+  if (data.reportedLocations?.length) element(card,'h3','Locations matched from stack frames');
+  for (const s of data.reportedLocations || []) {
+    element(card,'p',s.className + '#' + s.methodName + ' · ' + s.filePath + (s.lineNumber > 0 ? ':' + s.lineNumber : '') + ' · ' + s.matchStatus);
+    snippet(card,s.filePath,s.methodSource,s.methodStartLine,s.lineNumber);
+  }
+  if (data.rankedLocations?.length) {
+    const ranked = element(card,'details'); element(ranked,'summary','Ranked source candidates');
+    for (const c of data.rankedLocations) {
+      const method = data.candidates?.[c.candidate - 1];
+      element(ranked,'p',c.file + ':' + c.line + ' · ' + c.reason);
+      snippet(ranked,c.file,method?.code,method?.startLine,c.line);
+    }
+  }
+  if (data.callPath?.length || data.searchNote || data.validationConditions?.length) {
+    const path = element(card,'details'); element(path,'summary','Candidate execution paths and source checks');
+    if (data.searchNote) element(path,'p',data.searchNote);
+    for (const edge of data.callPath || []) element(path,'p',edge.caller.className + '#' + edge.caller.signature + ' → ' + edge.call + ' → ' +
+      (edge.candidates.map(c => c.className + '#' + c.signature).join(', ') || 'Unresolved'));
+    for (const c of data.validationConditions || []) element(path,'p',c.file + ':' + c.line + ' · ' +
+      c.input + ' makes ' + c.condition + ' ' + c.rejectionConditionTrue);
+  }
+}
+async function poll(id, generation) {
+  if (generation !== watch || !token) return;
+  try {
+    const result = await request(api + '/' + id);
+    if (generation !== watch) return;
+    const waiting = pending(result);
+    el('progress').textContent = waiting ? (result.stage || result.status) : '';
+    report(el('current'),result);
+    if (waiting) timer = setTimeout(() => poll(id,generation),2000);
+  } catch (error) {
+    if (generation !== watch) return;
+    el('progress').textContent = error.message;
+    action(el('progress'),'Refresh investigation status',() => poll(id,generation));
+  }
+}
+el('investigate').onsubmit = event => busy(event,async form => {
+  const fields = Object.fromEntries([...new FormData(form)].map(([name,value]) => [name,value.trim()]).filter(([,value]) => value));
+  if (fields.mode === 'API' && (!fields.method || !fields.endpoint)) throw new Error('Choose an HTTP method and enter an endpoint.');
+  if (fields.mode === 'LOGS' && !fields.logs) throw new Error('Enter a log or stack trace.');
+  if (fields.httpStatus) fields.httpStatus = Number(fields.httpStatus);
+  if (projectId) fields.projectId = projectId;
+  const result = await request(api,'POST',fields);
+  if (!result.id) throw new Error('The server did not return an investigation ID.');
+  currentId = result.id; el('new').hidden = false; form.hidden = true;
+  report(el('current'),result); el('progress').textContent = pending(result) ? (result.stage || result.status) : '';
+  if (pending(result)) poll(currentId,++watch);
+},'Submitting…');
+el('new').onclick = () => {
+  clearCurrent(); el('investigate').reset(); refreshProjectOptions(); mode();
+  el('project-select').focus(); notify();
 };
+let historyRequest = 0;
+async function loadHistory() {
+  const generation = ++historyRequest, requestEpoch = epoch;
+  el('history-list').textContent = 'Loading history…'; el('previous').disabled = el('next').disabled = true;
+  try {
+    const result = await request(api + '?page=' + page);
+    if (generation !== historyRequest) return;
+    history = result.content; el('previous').disabled = result.first; el('next').disabled = result.last;
+    el('page').textContent = 'Page ' + (page + 1) + ' of ' + Math.max(1,result.totalPages);
+    filterHistory();
+  } catch (error) { if (requestEpoch === epoch && generation === historyRequest) notify(error.message); }
+}
+function filterHistory() {
+  const target = el('history-list'); target.replaceChildren();
+  const query = el('search').value.trim().toLowerCase(), status = el('filter').value;
+  const matches = history.filter(item => (!status || item.status === status) &&
+    (item.id + ' ' + (item.endpoint || '')).toLowerCase().includes(query));
+  if (!matches.length) element(target,'p','No investigations match on this page.','card muted');
+  for (const item of matches) {
+    const row = element(target,'article',null,'card row');
+    const summary = element(row,'div'); element(summary,'h2','#' + item.id + ' · ' + item.status);
+    element(summary,'p',item.endpoint || 'Log investigation','muted');
+    action(row,'View details',async () => {
+      const detail = el('history-detail');
+      report(detail,await request(api + '/' + item.id));
+      detail.scrollIntoView({block:'start'});
+    });
+  }
+}
+el('search').oninput = filterHistory; el('filter').onchange = filterHistory;
+el('previous').onclick = () => { if (page > 0) { page--; loadHistory(); } };
+el('next').onclick = () => { page++; loadHistory(); };
+mode(); renderRoute();
 </script>
 </body>
 </html>

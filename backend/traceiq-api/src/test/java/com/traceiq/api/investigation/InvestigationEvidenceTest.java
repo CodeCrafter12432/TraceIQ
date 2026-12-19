@@ -18,6 +18,55 @@ import static org.assertj.core.api.Assertions.*;
 
 class InvestigationEvidenceTest {
     @Test
+    void comparesIncomingJsonAgainstAnUnambiguousNestedRequestRecord() throws Exception {
+        write("example/Controller.java", """
+                package example;
+                @RestController
+                class Controller {
+                    @PostMapping("/dispatch")
+                    void send(@RequestBody Requests.Dispatch body) { }
+                }
+                """);
+        write("example/Requests.java", """
+                package example;
+                class Requests {
+                    record Dispatch(String recipient, String address, String note) {}
+                }
+                """);
+        var index = indexing.buildIndex(root);
+        var endpoints = evidence.endpoints(index, "POST", "/dispatch");
+        var mapper = new ObjectMapper();
+        assertThat(evidence.requestShape(index, endpoints, mapper.readTree("{\"recipient\":\"A\",\"quantity\":1}")))
+                .contains("Absent fields: address, note", "Extra fields: quantity", "whether these differences are permitted");
+        assertThat(evidence.requestShape(index, endpoints, mapper.readTree("{\"recipient\":\"A\",\"address\":\"B\",\"note\":\"\"}")))
+                .isEmpty();
+        assertThat(evidence.requestShape(index, java.util.List.of(), mapper.readTree("{}"))).isEmpty();
+    }
+
+    @Test
+    void preservesRequestJsonStructureWhenRedactingSensitiveFields() throws Exception {
+        var input = new InvestigationInput(null, null,
+                "{\"customerId\":\"private-id\",\"quantity\":1,\"nested\":{\"password\":\"private-password\"}}",
+                "POST", "/dispatch", 400, null).sanitized();
+        var payload = new ObjectMapper().readTree(input.requestPayload());
+        assertThat(payload.path("customerId").asText()).isEqualTo("[REDACTED]");
+        assertThat(payload.path("nested").path("password").asText()).isEqualTo("[REDACTED]");
+        assertThat(payload.path("quantity").asInt()).isEqualTo(1);
+        assertThat(input.requestPayload()).doesNotContain("private-id", "private-password");
+    }
+
+    @Test
+    void describesHttpFailureCategoriesWithoutClaimingExactRuntimeCauses() {
+        assertThat(HttpFailureEvidence.interpret(401).cause()).contains("authentication");
+        assertThat(HttpFailureEvidence.interpret(403).check()).contains("permissions");
+        assertThat(HttpFailureEvidence.interpret(402).missing()).contains("payment");
+        assertThat(HttpFailureEvidence.interpret(400).check()).contains("request body");
+        assertThat(HttpFailureEvidence.interpret(409).check()).contains("state");
+        assertThat(HttpFailureEvidence.interpret(504).cause()).contains("timeout");
+        assertThat(HttpFailureEvidence.interpret(499).cause()).contains("499");
+    }
+
+    @Test
     void apiModeRequiresARealRouteAndUrlIsReducedToEvidencePath() {
         assertThat(new InvestigationInput(null, "Internal Server Error", null, null, null, 500,
                 null, null, "API", null).isModeComplete()).isFalse();

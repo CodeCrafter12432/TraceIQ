@@ -225,13 +225,20 @@ public class InvestigationProcessor {
             finding = new Finding(0, observation.cause(), observation.support(), observation.confidence(),
                     "The runtime logs support this observation without identifying an application source statement.",
                     "", "", "", observation.missing(), "");
-        } else if (input.httpStatus() != null && input.httpStatus() < 500 && log.stackFrames().isEmpty()
+        } else if (input.httpStatus() != null && input.httpStatus() >= 400 && input.httpStatus() != 500
+                && log.stackFrames().isEmpty()
                 && (input.logs() == null || input.logs().isBlank())) {
-            boolean clientError = input.httpStatus() >= 400;
-            finding = new Finding(0, clientError ? "Insufficient evidence to identify the cause of the client error."
-                    : "No failure is established by the submitted success response.", "HTTP " + input.httpStatus(),
-                    "LOW", "The evidence does not connect a failure to a source statement.", "", "", "",
-                    clientError ? "Provide the endpoint's expected error contract or a specific application error message." : "", "");
+            var guidance = HttpFailureEvidence.interpret(input.httpStatus());
+            String shape = input.httpStatus() == 400
+                    ? repositoryEvidence.requestShape(index, endpoints, payload(input.requestPayload())) : "";
+            finding = new Finding(0, guidance.cause(), "HTTP " + input.httpStatus()
+                    + (shape.isEmpty() ? "" : ". " + shape),
+                    "LOW", "The HTTP status identifies the reported failure category; the exact runtime cause is not established.",
+                    "", "", "", guidance.missing(), guidance.check());
+        } else if (input.httpStatus() != null && input.httpStatus() < 400 && log.stackFrames().isEmpty()
+                && (input.logs() == null || input.logs().isBlank())) {
+            finding = new Finding(0, "No failure is established by the submitted success response.", "HTTP " + input.httpStatus(),
+                    "LOW", "The evidence does not connect a failure to a source statement.", "", "", "", "", "");
         } else if (!ranked.isEmpty()) {
             var exclusions = conditions.stream().filter(condition -> !condition.rejectionConditionTrue()).toList();
             var options = new ArrayList<EvidenceSelection.Claim>();

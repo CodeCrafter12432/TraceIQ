@@ -10,12 +10,15 @@ TraceIQ V3 investigates error evidence from independent Java repositories. Sign 
 
 - [V3 setup and demo](DEMO_GUIDE.md#start-traceiq-v3)
 - [ShopEase verification](V3_SHOPEASE_VERIFICATION.md)
+- [Expanded debugging capability audit](V3_EXPANDED_DEBUGGING_AUDIT.md)
 - [V3 implementation](V3_IMPLEMENTATION.md)
 - [Test report](V3_TEST_REPORT.md)
 - [V3 learning guide and interview questions](V3_LEARNING_GUIDE.md)
 - [VS Code extension](vscode-traceiq/README.md)
 
 The ShopEase experiment uses a separate PostgreSQL database and supplies evidence manually. V3 distinguishes actionable runtime evidence from candidate source locations. JDBC refusal and duplicate-key observations can establish what happened without establishing a Java code defect. A handled client error can require the business contract and runtime values to tell whether the application behaved as intended. Any correction remains a suggestion unless independently tested.
+
+The V3 dashboard provides sign-in, registration, a current-investigation workspace, an approved shared project catalog and a separate owner-scoped history. HTTP-only failures receive status-specific diagnostic guidance. For a uniquely matched simple Java request record, a 400 report can also list absent and extra JSON fields. Exact runtime attribution still depends on the evidence.
 
 ### V3 architecture
 

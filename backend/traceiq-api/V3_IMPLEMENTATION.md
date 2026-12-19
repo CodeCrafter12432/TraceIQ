@@ -1,6 +1,6 @@
 # TraceIQ V3 implementation
 
-V3 accepts evidence from an independent Java application. A local operator configures an approved parent directory and an account allowed to authorize projects. That account can connect, re-index, select and disconnect projects from the dashboard. Connected projects persist in PostgreSQL, and investigations bind to the selected project ID. The legacy configured-project path remains available. V3 reads Java source without invoking project builds or modifying files.
+V3 accepts evidence from an independent Java application. A local operator configures an approved parent directory and an account allowed to authorize projects. That account can connect, re-index and disconnect projects from the dashboard. Signed-in accounts may select and investigate approved catalog projects, while investigation history remains owner-scoped. Connected projects persist in PostgreSQL, and investigations bind to the selected project ID. The legacy configured-project path remains available to the operator. V3 reads Java source without invoking project builds or modifying files.
 
 ## API
 
@@ -8,7 +8,7 @@ V3 accepts evidence from an independent Java application. A local operator confi
 | --- | --- |
 | POST /api/v1/users/login | Authenticate and obtain a bearer token |
 | GET /api/v3/investigations/project | Index the approved project and get counts |
-| GET or POST /api/v3/investigations/projects | List owned project registrations or approve and index a local directory |
+| GET or POST /api/v3/investigations/projects | List approved catalog projects or approve and index a local directory as the operator |
 | POST /api/v3/investigations/projects/{id}/index | Re-index and update counts |
 | DELETE /api/v3/investigations/projects/{id} | Remove the registration and retain investigation history |
 | POST /api/v3/investigations | Queue an investigation and return HTTP 202 with its ID |
@@ -18,6 +18,8 @@ V3 accepts evidence from an independent Java application. A local operator confi
 The input accepts logs, an API response, an optional request payload, an HTTP method, an endpoint, an HTTP status and an optional deployed version label. A status-only request produces insufficient evidence. Use the dashboard for interactive sign-in and submission.
 
 API mode requires real HTTP method and endpoint values. The server reduces URLs to path evidence and makes no network request for them. A generic HTTP 500 yields a candidate call graph and ranked source locations even when the request includes a payload. The report leaves the exact cause open when the evidence contains no distinguishing error details. The dashboard also reads small .log or .txt files into the evidence field. Persisted stage messages report the worker's current activity.
+
+For HTTP-only failures, V3 describes the reported status category and suggests targeted checks. A 400 can also compare JSON field names against a uniquely indexed simple request record. Absent or extra fields are source observations; they may be optional or permitted by the deployed contract. JSON redaction masks sensitive values while preserving valid request and response structure. Masked or missing runtime evidence cannot establish an exact failing statement or validate a correction.
 
 Ranked statements point to potential dereferences, absence handling and validation checks along the candidate graph. The numeric boundary check compares a supplied integer to a simple indexed rejection condition. It identifies the observed synthetic zero boundary when a source comment explicitly requires a strictly positive value. The assessment concerns the local source and supplied evidence.
 

@@ -1,5 +1,14 @@
 # TraceIQ V3 final verification
 
+## December 19, 2026 V3 maintenance verification
+
+- Final isolated Maven verification passed 92 tests with zero failures, errors or skips, including the original V1 and V2 tests. The dashboard JavaScript passed syntax checking.
+- The redesigned workspace and shared approved catalog build on the earlier browser and two-account checks. The catalog regression checks that only the operator manages shared projects and that repository paths are rechecked before analysis.
+- Live FoodDeliveryDemo checkout evidence reproduced HTTP 400. Report #167 identified the mismatched delivery request record, including absent `courierId`, `address`, and `note`, and extra `dishId` and `quantity`. These field differences are observations; requiredness and the precise rejection remain contract-dependent. The earlier replay #166 exposed invalid JSON caused by redaction. The corrected V3 preserves JSON structure while masking sensitive values.
+- Synthetic HTTP 401 control #168 completed with authentication guidance. Report #158 remained accessible to its owner. The new reports retained `NOT_VALIDATED`.
+- PostgreSQL, the recovered Kafka topic, Ollama, V3 and the banking demo passed local readiness checks. ShopEase and FoodDeliveryDemo catalog endpoints returned HTTP 200. The local startup configuration was backed up and updated to the verified recovery store; original database and Kafka directories were preserved.
+
+
 The [December 16 ShopEase verification](V3_SHOPEASE_VERIFICATION.md) extends the independent-repository checks below. It documents the V3-only runtime evidence rules, the disposable PostgreSQL regression, and the isolated Kafka dead-letter exercise.
 
 ## Exception reasoning follow-up

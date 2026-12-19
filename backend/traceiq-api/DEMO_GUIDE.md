@@ -36,12 +36,12 @@ The status script reports whether each port is listening and whether its service
 
 ## V3 ShopEase demonstration
 
-On the verification workstation, the separate V3 build and runtime configuration are in the ignored `.traceiq-local/v3-shopease-demo` directory. It uses the original TraceIQ database and Kafka stores. Its approved repository parent is `C:\Projects`, the common parent of the two checkouts. Repository registration still requires the configured owner, an explicit read-only approval and a canonical child path. Keep that broader parent limited to this local demonstration.
+On the verification workstation, the local launcher settings select the saved TraceIQ database and the latest recovered Kafka store. The original Kafka data is preserved. Its approved repository parent is `C:\Projects`, the common parent of the checkouts. Repository registration requires the configured operator, explicit read-only approval and a canonical child path. Signed-in accounts can select approved projects; their investigation history remains private. Keep the broader parent limited to this local demonstration.
 
 ~~~powershell
 Set-Location 'C:\Projects\TraceIQ\backend\traceiq-api'
-.\.traceiq-local\v3-shopease-demo\start-traceiq.ps1 -NoBrowser
-.\.traceiq-local\v3-shopease-demo\status-traceiq.ps1
+.\start-traceiq.ps1 -NoBrowser
+.\status-traceiq.ps1
 Set-Location 'C:\Projects\ShopEase'
 .\start-shopease.ps1 -Port 8092
 ~~~

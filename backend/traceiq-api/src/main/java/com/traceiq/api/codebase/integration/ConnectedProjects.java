@@ -31,17 +31,19 @@ public class ConnectedProjects {
         this.localOwner = localOwner;
     }
 
-    public record Summary(UUID id, String name, String root, int files, int classes, int methods, int failedFiles) {}
+    public record Summary(UUID id, String name, String root, int files, int classes, int methods, int failedFiles,
+                          boolean manageable) {}
 
     public List<Summary> list(String owner) {
-        return projects.findByOwnerOrderByName(owner).stream().map(this::summary).toList();
+        requireSignedIn(owner);
+        if (localOwner.isBlank() || allowedBase.isBlank()) return List.of();
+        return projects.findByOwnerOrderByName(localOwner).stream()
+                .map(row -> summary(row, localOwner.equals(owner))).toList();
     }
 
     public synchronized Summary connect(String owner, String name, String path, boolean approved) throws IOException {
         if (!approved) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Confirm read-only access first");
-        if (localOwner.isBlank() || !localOwner.equals(owner)) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "This account cannot approve local directories");
-        }
+        requireOperator(owner);
         Path canonical = approvedPath(base(), path);
         var row = projects.findByOwnerAndRoot(owner, canonical.toString())
                 .orElseGet(() -> new ConnectedProject(owner, name, canonical.toString()));
@@ -49,21 +51,25 @@ public class ConnectedProjects {
         return indexAndSave(row, canonical);
     }
 
-    public Summary reindex(String owner, UUID id) throws IOException {
-        var row = require(owner, id);
+    public synchronized Summary reindex(String owner, UUID id) throws IOException {
+        requireOperator(owner);
+        var row = requireApproved(id);
         return indexAndSave(row, verify(row));
     }
 
-    public void disconnect(String owner, UUID id) {
-        projects.delete(require(owner, id));
+    public synchronized void disconnect(String owner, UUID id) {
+        requireOperator(owner);
+        projects.delete(requireApproved(id));
     }
 
     public void authorize(String owner, UUID id) {
-        require(owner, id);
+        requireSignedIn(owner);
+        verify(requireApproved(id));
     }
 
     public RepositoryIndex index(String owner, UUID id) throws IOException {
-        return indexer.buildIndex(verify(require(owner, id)));
+        requireSignedIn(owner);
+        return indexer.buildIndex(verify(requireApproved(id)));
     }
 
     private Summary indexAndSave(ConnectedProject row, Path root) throws IOException {
@@ -72,7 +78,7 @@ public class ConnectedProjects {
         row.classes = index.classes().size();
         row.methods = index.totalMethods();
         row.failedFiles = index.failedFiles().size();
-        return summary(projects.save(row));
+        return summary(projects.save(row), true);
     }
 
     private Path verify(ConnectedProject row) {
@@ -91,9 +97,24 @@ public class ConnectedProjects {
         } catch (IOException | InvalidPathException error) { throw denied(); }
     }
 
-    private ConnectedProject require(String owner, UUID id) {
-        return projects.findByIdAndOwner(id, owner).orElseThrow(() ->
-                new ResponseStatusException(HttpStatus.NOT_FOUND, "Project is unavailable for this account"));
+    private ConnectedProject requireApproved(UUID id) {
+        if (!localOwner.isBlank() && !allowedBase.isBlank()) {
+            var row = projects.findByIdAndOwner(id, localOwner);
+            if (row.isPresent()) return row.get();
+        }
+        throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Project is not in the approved catalog");
+    }
+
+    private void requireOperator(String owner) {
+        if (localOwner.isBlank() || !localOwner.equals(owner)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the configured operator can manage projects");
+        }
+    }
+
+    private static void requireSignedIn(String owner) {
+        if (owner == null || owner.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Sign in to use approved projects");
+        }
     }
 
     static Path approvedPath(String base, String input) {
@@ -115,7 +136,8 @@ public class ConnectedProjects {
         return new ResponseStatusException(HttpStatus.FORBIDDEN, "Choose a real project directory inside the approved workspace parent");
     }
 
-    private Summary summary(ConnectedProject row) {
-        return new Summary(row.id, row.name, row.root, row.files, row.classes, row.methods, row.failedFiles);
+    private Summary summary(ConnectedProject row, boolean manageable) {
+        return new Summary(row.id, row.name, manageable ? row.root : null, row.files, row.classes, row.methods,
+                row.failedFiles, manageable);
     }
 }

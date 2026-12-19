@@ -181,6 +181,31 @@ public class RepositoryEvidence {
                 .findFirst();
     }
 
+    String requestShape(RepositoryIndex index, List<MethodRef> endpoints, JsonNode request) {
+        if (request == null || !request.isObject() || endpoints.size() != 1) return "";
+        var method = parser().parseMethodDeclaration(endpoints.getFirst().code()).getResult();
+        if (method.isEmpty()) return "";
+        var body = method.get().getParameters().stream()
+                .filter(parameter -> parameter.getAnnotationByName("RequestBody").isPresent()).toList();
+        if (body.size() != 1) return "";
+        String type = body.getFirst().getTypeAsString();
+        String simple = type.substring(type.lastIndexOf('.') + 1);
+        var record = simpleRecord(index, simple);
+        if (record.isEmpty() || (type.contains(".") && record.get().getFullyQualifiedName()
+                .filter(name -> name.equals(type) || name.endsWith("." + type)).isEmpty())) return "";
+        var expected = record.get().getParameters().stream().map(parameter -> parameter.getNameAsString()).toList();
+        var missing = expected.stream().filter(name -> !request.has(name)).toList();
+        var unknown = new ArrayList<String>();
+        request.fieldNames().forEachRemaining(name -> {
+            if (!expected.contains(name)) unknown.add(name);
+        });
+        if (missing.isEmpty() && unknown.isEmpty()) return "";
+        return "Indexed request record " + type + " has fields " + String.join(", ", expected)
+                + ". Absent fields: " + (missing.isEmpty() ? "none" : String.join(", ", missing))
+                + ". Extra fields: " + (unknown.isEmpty() ? "none" : String.join(", ", unknown))
+                + ". Check whether these differences are permitted by the deployed API contract.";
+    }
+
     /** Recognize immutable literal lookups, without simulating database or external calls. */
     Optional<String> literalNullReceiver(RepositoryIndex index, MethodRef method, String statement,
             List<CallEdge> edges, Map<MethodRef, Map<String, JsonNode>> bindings) {

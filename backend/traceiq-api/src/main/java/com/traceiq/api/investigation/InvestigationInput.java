@@ -57,8 +57,8 @@ public record InvestigationInput(
     private boolean present(String value) { return value != null && !value.isBlank(); }
 
     public InvestigationInput sanitized() {
-        return new InvestigationInput(InvestigationRedaction.text(logs), InvestigationRedaction.text(response),
-                InvestigationRedaction.text(requestPayload), method, endpointPath(endpoint), httpStatus, deployedVersion,
+        return new InvestigationInput(InvestigationRedaction.text(logs), InvestigationRedaction.payload(response),
+                InvestigationRedaction.payload(requestPayload), method, endpointPath(endpoint), httpStatus, deployedVersion,
                 projectId, mode, InvestigationRedaction.text(description));
     }
 }
